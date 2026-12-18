@@ -1,0 +1,247 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+import PublicLayout from '@/layouts/PublicLayout.vue'
+import AuthLayout from '@/layouts/AuthLayout.vue'
+import DashboardLayout from '@/layouts/DashboardLayout.vue'
+
+const routes = [
+  {
+    path: '/',
+    component: PublicLayout,
+    children: [
+      {
+        path: '',
+        name: 'home',
+        component: () => import('@/views/public/HomeView.vue'),
+        meta: { title: 'Fresh from the farm' },
+      },
+      {
+        path: 'farmers',
+        name: 'farmers',
+        component: () => import('@/views/public/FarmersView.vue'),
+        meta: { title: 'Find verified farmers' },
+      },
+      {
+        path: 'farmers/:id(\\d+)',
+        name: 'farmer-detail',
+        component: () => import('@/views/public/FarmerDetailView.vue'),
+        meta: { title: 'Farmer profile' },
+      },
+      {
+        path: 'forbidden',
+        name: 'forbidden',
+        component: () => import('@/views/public/ForbiddenView.vue'),
+        meta: { title: 'Access restricted' },
+      },
+    ],
+  },
+  {
+    path: '/login',
+    component: AuthLayout,
+    children: [
+      {
+        path: '',
+        name: 'login',
+        component: () => import('@/views/auth/LoginView.vue'),
+        meta: { title: 'Sign in', guestOnly: true },
+      },
+    ],
+  },
+  {
+    path: '/register',
+    component: AuthLayout,
+    children: [
+      {
+        path: '',
+        name: 'register',
+        component: () => import('@/views/auth/RegisterView.vue'),
+        meta: { title: 'Create your account', guestOnly: true, wide: true },
+      },
+    ],
+  },
+  {
+    path: '/forgot-password',
+    component: AuthLayout,
+    children: [
+      {
+        path: '',
+        name: 'forgot-password',
+        component: () => import('@/views/auth/ForgotPasswordView.vue'),
+        meta: { title: 'Forgot password', guestOnly: true },
+      },
+    ],
+  },
+  {
+    path: '/reset-password',
+    component: AuthLayout,
+    children: [
+      {
+        path: '',
+        name: 'reset-password',
+        component: () => import('@/views/auth/ResetPasswordView.vue'),
+        meta: { title: 'Reset password', guestOnly: true },
+      },
+    ],
+  },
+  {
+    path: '/farmer',
+    component: DashboardLayout,
+    meta: { requiresAuth: true, roles: ['farmer'] },
+    children: [
+      {
+        path: '',
+        name: 'farmer-dashboard',
+        component: () => import('@/views/farmer/FarmerDashboardView.vue'),
+        meta: { title: 'Farmer overview' },
+      },
+      {
+        path: 'farms',
+        name: 'farmer-farms',
+        component: () => import('@/views/farmer/FarmerFarmsView.vue'),
+        meta: { title: 'My farms' },
+      },
+      {
+        path: 'profile',
+        name: 'farmer-profile',
+        component: () => import('@/views/farmer/FarmerProfileView.vue'),
+        meta: { title: 'Farmer profile' },
+      },
+      {
+        path: 'account',
+        name: 'farmer-account',
+        component: () => import('@/views/shared/AccountSettingsView.vue'),
+        meta: { title: 'Account settings' },
+      },
+    ],
+  },
+  {
+    path: '/buyer',
+    component: DashboardLayout,
+    meta: { requiresAuth: true, roles: ['buyer'] },
+    children: [
+      {
+        path: '',
+        name: 'buyer-dashboard',
+        component: () => import('@/views/buyer/BuyerDashboardView.vue'),
+        meta: { title: 'Buyer overview' },
+      },
+      {
+        path: 'profile',
+        name: 'buyer-profile',
+        component: () => import('@/views/buyer/BuyerProfileView.vue'),
+        meta: { title: 'Buyer profile' },
+      },
+      {
+        path: 'account',
+        name: 'buyer-account',
+        component: () => import('@/views/shared/AccountSettingsView.vue'),
+        meta: { title: 'Account settings' },
+      },
+    ],
+  },
+  {
+    path: '/equipment-owner',
+    component: DashboardLayout,
+    meta: { requiresAuth: true, roles: ['equipment_owner'] },
+    children: [
+      {
+        path: '',
+        name: 'equipment-owner-dashboard',
+        component: () => import('@/views/equipment/EquipmentOwnerDashboardView.vue'),
+        meta: { title: 'Equipment owner overview' },
+      },
+      {
+        path: 'account',
+        name: 'equipment-owner-account',
+        component: () => import('@/views/shared/AccountSettingsView.vue'),
+        meta: { title: 'Account settings' },
+      },
+    ],
+  },
+  {
+    path: '/admin',
+    component: DashboardLayout,
+    meta: { requiresAuth: true, roles: ['super_admin'] },
+    children: [
+      {
+        path: '',
+        name: 'admin-dashboard',
+        component: () => import('@/views/admin/AdminDashboardView.vue'),
+        meta: { title: 'Admin overview' },
+      },
+      {
+        path: 'farmers',
+        name: 'admin-farmers',
+        component: () => import('@/views/admin/AdminFarmersView.vue'),
+        meta: { title: 'Farmer approvals' },
+      },
+      {
+        path: 'users',
+        name: 'admin-users',
+        component: () => import('@/views/admin/AdminUsersView.vue'),
+        meta: { title: 'User management' },
+      },
+      {
+        path: 'activity-logs',
+        name: 'admin-activity-logs',
+        component: () => import('@/views/admin/AdminActivityLogsView.vue'),
+        meta: { title: 'Activity logs' },
+      },
+      {
+        path: 'account',
+        name: 'admin-account',
+        component: () => import('@/views/shared/AccountSettingsView.vue'),
+        meta: { title: 'Account settings' },
+      },
+    ],
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/public/NotFoundView.vue'),
+    meta: { title: 'Page not found' },
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    return { top: 0 }
+  },
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  await auth.initialize()
+
+  if (to.meta.requiresAuth && !auth.isAuthenticated) {
+    return {
+      name: 'login',
+      query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : {},
+    }
+  }
+
+  if (to.meta.guestOnly && auth.isAuthenticated) {
+    return auth.dashboardPath
+  }
+
+  if (to.meta.roles?.length && !to.meta.roles.some((role) => auth.hasRole(role))) {
+    return { name: 'forbidden' }
+  }
+
+  if (to.meta.permission && !auth.hasPermission(to.meta.permission)) {
+    return { name: 'forbidden' }
+  }
+
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title ? `${to.meta.title} · AgriConnect` : 'AgriConnect'
+})
+
+export default router
