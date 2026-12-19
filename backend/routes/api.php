@@ -2,13 +2,18 @@
 
 use App\Http\Controllers\Admin\AdminActivityLogController;
 use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\AdminEquipmentController;
 use App\Http\Controllers\Admin\AdminFarmerController;
 use App\Http\Controllers\Admin\AdminProduceController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\EquipmentController;
+use App\Http\Controllers\EquipmentOwnerBookingController;
+use App\Http\Controllers\EquipmentOwnerListingController;
 use App\Http\Controllers\FarmController;
 use App\Http\Controllers\FarmerController;
 use App\Http\Controllers\FarmerProduceController;
+use App\Http\Controllers\FarmerRentalController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProduceController;
@@ -58,6 +63,15 @@ Route::middleware('throttle:api')->group(function (): void {
 
     /*
     |--------------------------------------------------------------------------
+    | Public: equipment rental catalog
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/equipment/categories', [EquipmentController::class, 'categories']);
+    Route::get('/equipment', [EquipmentController::class, 'index']);
+    Route::get('/equipment/{equipment}', [EquipmentController::class, 'show']);
+
+    /*
+    |--------------------------------------------------------------------------
     | Authenticated users
     |--------------------------------------------------------------------------
     */
@@ -73,6 +87,8 @@ Route::middleware('throttle:api')->group(function (): void {
             ->middleware('role:farmer');
         Route::put('/buyer/profile', [ProfileController::class, 'updateBuyerProfile'])
             ->middleware('role:buyer');
+        Route::put('/equipment-owner/profile', [ProfileController::class, 'updateEquipmentOwnerProfile'])
+            ->middleware('role:equipment_owner');
 
         Route::middleware('role:farmer')->group(function (): void {
             Route::apiResource('farms', FarmController::class);
@@ -80,7 +96,27 @@ Route::middleware('throttle:api')->group(function (): void {
                 ->parameters(['farmer/produce' => 'produce'])
                 ->except(['show'])
                 ->middleware('permission:produce.manage');
+
+            Route::middleware('permission:equipment.book')->group(function (): void {
+                Route::get('/farmer/rentals', [FarmerRentalController::class, 'index']);
+                Route::post('/farmer/rentals', [FarmerRentalController::class, 'store']);
+                Route::put('/farmer/rentals/{rental}/cancel', [FarmerRentalController::class, 'cancel']);
+            });
         });
+
+        Route::prefix('equipment-owner')
+            ->middleware(['role:equipment_owner', 'permission:equipment.manage'])
+            ->group(function (): void {
+                Route::get('/equipment', [EquipmentOwnerListingController::class, 'index']);
+                Route::post('/equipment', [EquipmentOwnerListingController::class, 'store']);
+                Route::match(['put', 'patch'], '/equipment/{equipment}', [EquipmentOwnerListingController::class, 'update']);
+                Route::delete('/equipment/{equipment}', [EquipmentOwnerListingController::class, 'destroy']);
+
+                Route::get('/bookings', [EquipmentOwnerBookingController::class, 'index']);
+                Route::put('/bookings/{booking}/approve', [EquipmentOwnerBookingController::class, 'approve']);
+                Route::put('/bookings/{booking}/reject', [EquipmentOwnerBookingController::class, 'reject']);
+                Route::put('/bookings/{booking}/complete', [EquipmentOwnerBookingController::class, 'complete']);
+            });
     });
 
     /*
@@ -117,6 +153,13 @@ Route::middleware('throttle:api')->group(function (): void {
                 ->middleware('permission:produce.review');
             Route::put('/produce/{produce}/reject', [AdminProduceController::class, 'reject'])
                 ->middleware('permission:produce.review');
+
+            Route::get('/equipment', [AdminEquipmentController::class, 'index'])
+                ->middleware('permission:equipment.review');
+            Route::put('/equipment/{equipment}/approve', [AdminEquipmentController::class, 'approve'])
+                ->middleware('permission:equipment.review');
+            Route::put('/equipment/{equipment}/reject', [AdminEquipmentController::class, 'reject'])
+                ->middleware('permission:equipment.review');
 
             Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])
                 ->middleware('permission:users.view');

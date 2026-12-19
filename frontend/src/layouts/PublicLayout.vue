@@ -14,6 +14,7 @@ const year = new Date().getFullYear()
 const links = [
   { name: 'home', label: 'Home' },
   { name: 'marketplace', label: 'Marketplace' },
+  { name: 'equipment', label: 'Equipment rental' },
   { name: 'farmers', label: 'Find farmers' },
 ]
 
@@ -147,6 +148,11 @@ watch(
                 Fresh produce marketplace
               </RouterLink>
             </li>
+            <li>
+              <RouterLink :to="{ name: 'equipment' }" class="transition hover:text-brand-700">
+                Equipment rental
+              </RouterLink>
+            </li>
             <li><RouterLink :to="{ name: 'farmers' }" class="transition hover:text-brand-700">Find verified farmers</RouterLink></li>
           </ul>
         </div>
@@ -162,6 +168,11 @@ watch(
             <li>
               <RouterLink :to="{ name: 'register', query: { role: 'buyer' } }" class="transition hover:text-brand-700">
                 Register as a buyer
+              </RouterLink>
+            </li>
+            <li>
+              <RouterLink :to="{ name: 'register', query: { role: 'equipment_owner' } }" class="transition hover:text-brand-700">
+                Register as an equipment owner
               </RouterLink>
             </li>
             <li><RouterLink :to="{ name: 'login' }" class="transition hover:text-brand-700">Sign in</RouterLink></li>

@@ -40,6 +40,18 @@ export function rejectProduceListing(listingId, reason) {
   return api.put(`/admin/produce/${listingId}/reject`, { reason })
 }
 
+export function listEquipmentListings(params = {}) {
+  return api.get('/admin/equipment', { params })
+}
+
+export function approveEquipmentListing(listingId) {
+  return api.put(`/admin/equipment/${listingId}/approve`)
+}
+
+export function rejectEquipmentListing(listingId, reason) {
+  return api.put(`/admin/equipment/${listingId}/reject`, { reason })
+}
+
 export function listActivityLogs(params = {}) {
   return api.get('/admin/activity-logs', { params })
 }

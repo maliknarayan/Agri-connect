@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
             LocationSeeder::class,
             ProductCategorySeeder::class,
+            EquipmentCategorySeeder::class,
             AdminUserSeeder::class,
             DemoUserSeeder::class,
         ]);

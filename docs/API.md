@@ -1,6 +1,6 @@
 # AgriConnect API Reference
 
-Phase 1 (Foundation) and Phase 2 (Produce Marketplace Core) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
+Phase 1 (Foundation), Phase 2 (Produce Marketplace Core) and Phase 3 (Equipment Rental Core) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
 
 - **Base URL (local):** `http://localhost:8000/api`
 - **Request/response format:** JSON (UTF-8), except multipart form-data for file uploads.
@@ -23,7 +23,7 @@ Successful request with data:
 }
 ```
 
-Successful request with nothing to return (`logout`, `forgot-password`, `reset-password`, profile password change, `DELETE /farms/{farm}`, `DELETE /farmer/produce/{produce}`): the `data` key is **omitted**:
+Successful request with nothing to return (`logout`, `forgot-password`, `reset-password`, profile password change, `DELETE /farms/{farm}`, `DELETE /farmer/produce/{produce}`, `DELETE /equipment-owner/equipment/{equipment}`): the `data` key is **omitted**:
 
 ```json
 {
@@ -79,7 +79,7 @@ Error responses:
 | Status | When | Envelope details |
 | --- | --- | --- |
 | `200 OK` | Successful read/update/delete/action | `success: true`, `message`, `data` (if any) |
-| `201 Created` | `POST /register`, `POST /farms`, `POST /farmer/produce` | `success: true`, `message`, `data` |
+| `201 Created` | `POST /register`, `POST /farms`, `POST /farmer/produce`, `POST /equipment-owner/equipment`, `POST /farmer/rentals` | `success: true`, `message`, `data` |
 | `401 Unauthorized` | Missing/invalid/revoked Bearer token, or logged out session | `{"success": false, "message": "Unauthenticated. Please sign in to continue."}` |
 | `403 Forbidden` | Role/permission mismatch, deactivated account (active session), deactivated login | `{"success": false, "message": "..."}` — no `errors` |
 | `404 Not Found` | Missing resource or unknown `/api/*` route | `{"success": false, "message": "The requested resource was not found."}` or `"The requested endpoint was not found."` |
@@ -103,7 +103,7 @@ Some **403** messages:
   - `POST /reset-password` deletes all of the user's tokens.
   - `PUT /admin/users/{user}/status` with `is_active: false` deletes all target tokens.
 - **Active-account gate:** authenticated routes use the `active` middleware. A deactivated account gets `403` with the deactivated message. Because deactivation also revokes tokens, normal clients receive `401` on their next request.
-- **Multi-role users:** roles are stored in `user_roles` (many-to-many), so a user may hold several roles. `super_admin` passes every permission check and receives the full permission slug list. There is no role-assignment API in Phase 1; roles are attached at registration or by seeders.
+- **Multi-role users:** roles are stored in `user_roles` (many-to-many), so a user may hold several roles. `super_admin` passes every permission check and receives the full permission slug list. There is no role-assignment endpoint; roles are attached at registration or by seeders. Since Phase 3, `equipment_owner` is self-registerable alongside `farmer` and `buyer`.
 
 ### 1.3 Rate limiting
 
@@ -130,10 +130,11 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 ### 1.5 File uploads and method spoofing
 
 - Uploads use the Laravel `public` disk (`backend/storage/app/public`), exposed at `APP_URL/storage/...` after `php artisan storage:link`. `APP_URL` must therefore be the browser-reachable backend URL (for example `http://localhost:8000`).
-- Multipart forms cannot carry `PUT` bodies in PHP. Send the form as `POST` with `_method=PUT` (Laravel method spoofing). The routes are declared for `PUT`/`PATCH`; the SPA uses `POST` + `_method=PUT` for `PUT /profile`, `PUT /farms/{farm}` and `PUT /farmer/produce/{produce}`.
+- Multipart forms cannot carry `PUT` bodies in PHP. Send the form as `POST` with `_method=PUT` (Laravel method spoofing). The routes are declared for `PUT`/`PATCH`; the SPA uses `POST` + `_method=PUT` for `PUT /profile`, `PUT /farms/{farm}`, `PUT /farmer/produce/{produce}` and `PUT /equipment-owner/equipment/{equipment}`.
 - **Avatar:** field `avatar`, image `jpg, jpeg, png, webp`, max **2048 KB**. `remove_avatar=true` removes it (a newly uploaded avatar wins over removal in the same request). Replacing or removing an avatar deletes the old file.
 - **Farm images:** field `images[]`, up to **5 per farm**, each image `jpg, jpeg, png, webp`, max **4096 KB**. On update, `remove_image_ids[]` removes existing images owned by that farm, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images`). Removed rows and their files are deleted. Deleting a farm deletes its images, its produce listings and those listings' image files.
 - **Produce listing images:** field `images[]`, up to **5 per listing**, each image `jpg, jpeg, png, webp`, max **4096 KB**; files are stored under `produce/{listingId}` on the `public` disk. On update, `remove_image_ids[]` (max 20 entries) removes existing images owned by that listing, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images` = `A produce listing can have at most 5 photographs.`). Removed rows and their files are deleted. Deleting a listing deletes all of its image files.
+- **Equipment listing images:** field `images[]`, up to **5 per listing**, each image `jpg, jpeg, png, webp`, max **4096 KB**; files are stored under `equipment/{listingId}` on the `public` disk. On update, `remove_image_ids[]` (max 20 entries) removes existing images owned by that listing's owner, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images` = `An equipment listing can have at most 5 photographs.`). Removed rows and their files are deleted. Deleting equipment removes its images and their files.
 - The SPA sends all of these multipart updates as `POST` with `_method=PUT`.
 
 ### 1.6 Validation summary
@@ -146,19 +147,26 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 - **Produce listing:** `farm_id` must belong to the authenticated farmer's profile; `product_category_id` must exist; `title` is trimmed and max 120; `description` is trimmed, 10–2000 chars; `unit` enum; `price_per_unit` > 0 and ≤ 999999.99; `available_quantity` ≥ 0 and ≤ 999999.99.
 - **Listing rejection:** `reason` is trimmed, required, 5–500 chars.
 - **Public produce visibility:** an approved listing is public only while `available_quantity > 0`, its farmer profile is approved and its category is active. See [section 7](#7-public-produce-marketplace).
+- **Equipment listing:** `equipment_category_id` must be an **active** equipment category; `title` is trimmed and max 120; `description` is trimmed, 10–2000 chars; `brand` and `model` nullable, trimmed, max 80 each; `price_per_day` > 0 and ≤ 99999.99; `is_available` nullable boolean (defaults to `true` on create, unchanged on update when omitted); full state → district → taluka → village hierarchy required. On create and update, image rules are as in [section 1.5](#15-file-uploads-and-method-spoofing).
+- **Equipment owner profile:** `business_name` is trimmed, 2–120 chars; `description` nullable, trimmed, max 2000; `contact_number` is normalized (non-digits stripped, optional `91` prefix removed) and must match `^[6-9][0-9]{9}$` (not required to be unique); valid location hierarchy required.
+- **Equipment rejection:** `reason` is trimmed, required, 5–500 chars.
+- **Public equipment visibility:** an equipment listing is public only while its status is `approved`, `is_available = true`, its owner account is active and its category is active. See [section 11](#11-public-equipment-rental-catalog).
+- **Rental request:** `equipment_listing_id` must exist; it must be publicly visible (`422`, `errors.equipment_listing_id` = `This equipment is not currently available for booking.`), and must not belong to the renter (`You cannot request a rental for your own equipment.`); `start_date` and `end_date` are required `Y-m-d` dates, `start_date` today or later, `end_date` on or after `start_date`; `note` nullable, trimmed, max 500. A request whose date range overlaps any `requested` or `approved` booking for the same listing fails with `422`, `errors.start_date` = `These dates overlap with another booking for this equipment. Please choose different dates.` Overlap is inclusive (`booking.start_date <= end_date` and `booking.end_date >= start_date`).
+- **Booking responses:** approving accepts nullable `response_note` (trimmed, max 500; blank becomes `null`). Rejecting requires `response_note`, trimmed, 5–500 chars (`errors.response_note`).
 
 ### 1.7 Enumerations
 
 | Field | Allowed values |
 | --- | --- |
-| `role` (registration only) | `farmer`, `buyer` (roles `super_admin` and `equipment_owner` exist in RBAC but are not self-registerable) |
+| `role` (registration only) | `farmer`, `buyer`, `equipment_owner` (role `super_admin` exists in RBAC but is not self-registerable) |
 | `farming_type` | `conventional`, `organic`, `natural`, `mixed` |
 | `irrigation_type` (nullable) | `drip`, `sprinkler`, `rainfed`, `canal`, `borewell`, `other` |
 | `land_unit` | `acre`, `hectare`, `guntha` |
 | `buyer_type` | `household`, `retailer`, `wholesaler`, `hotel_restaurant`, `institution`, `other` |
 | `verification_status` (read-only) | `pending`, `approved`, `rejected` |
 | `unit` (produce listing) | `kg`, `quintal`, `tonne`, `dozen`, `piece`, `bunch`, `litre`, `bag` |
-| listing `status` (read-only) | `pending` ("Pending review"), `approved`, `rejected` |
+| listing `status` (read-only) | `pending` ("Pending review"), `approved`, `rejected` (shared by produce and equipment listings) |
+| `equipment_booking.status` (read-only) | `requested` ("Awaiting response"), `approved`, `rejected`, `completed`, `cancelled` |
 
 ---
 
@@ -182,6 +190,7 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
   "permissions": ["farms.manage"],
   "farmer_profile": { "...": "FarmerProfileResource, or null" },
   "buyer_profile": { "...": "BuyerProfileResource, or null" },
+  "equipment_owner_profile": { "...": "EquipmentOwnerProfileResource, or null" },
   "created_at": "2026-12-18T15:18:48+05:30",
   "updated_at": "2026-12-18T15:18:48+05:30"
 }
@@ -191,6 +200,7 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
   - `roles`, `permissions` — present for auth responses (`/login`, `/register`, `/user`, `/profile`, profile updates, admin user list/status update, dashboard registrations) and always computed.
   - `farmer_profile` — present when the `farmerProfile` relation is loaded; `null` if the user has no farmer profile.
   - `buyer_profile` — present when the `buyerProfile` relation is loaded; `null` if the user has no buyer profile.
+  - `equipment_owner_profile` — present when the `equipmentOwnerProfile` relation is loaded; `null` if the user has no equipment owner profile. Auth responses load it with location names (`state`, `district`, `taluka`, `village`).
 - `farmer_profile` embeds `farms` (with images and location names) and location names when loaded by auth responses. `rejection_reason` is only included when the viewer is the farmer themself or a `super_admin`; otherwise the key is omitted.
 
 ### 2.2 `FarmerProfileResource`
@@ -389,6 +399,127 @@ Used by public directory, admin farmer lists, approvals, and nested in `UserReso
 - `category`, `farm`, `farmer_profile` and `images` are included when their relations are loaded; every produce endpoint loads them. In the nested `farm`, location names are loaded but farm `images` are not. In the nested `farmer_profile`, location names and `user` are loaded, but the profile's `farms` are not.
 - Public listing endpoints never expose a listing whose computed visibility is false; they return `404` instead.
 
+### 2.9 `EquipmentOwnerProfileResource`
+
+```json
+{
+  "id": 1,
+  "user_id": 6,
+  "business_name": "Shinde Krishi Seva",
+  "description": "Family-run farm equipment rental in Haveli, Pune. …",
+  "contact_number": "9876500004",
+  "location": {
+    "state_id": 1,
+    "state": "Maharashtra",
+    "district_id": 26,
+    "district": "Pune",
+    "taluka_id": 248,
+    "taluka": "Haveli",
+    "village_id": 29983,
+    "village": "Agalambe"
+  },
+  "user": { "...": "UserSummaryResource when loaded" },
+  "created_at": "2026-12-19T10:15:00+05:30",
+  "updated_at": "2026-12-19T10:15:00+05:30"
+}
+```
+
+- Nested in `UserResource.equipment_owner_profile` (auth responses) and `EquipmentListingResource.equipment_owner_profile`.
+- `user` is `UserSummaryResource` and is present only when the `user` relation is loaded (equipment listing endpoints load it, including the owner's email, mobile number and avatar).
+- Location `state` / `district` / `taluka` / `village` names are `null` if that relation was not loaded.
+
+### 2.10 `EquipmentCategoryResource`
+
+```json
+{
+  "id": 1,
+  "name": "Tractor",
+  "slug": "tractor",
+  "description": "Tractors for ploughing, tilling, sowing and hauling.",
+  "is_active": true,
+  "sort_order": 1,
+  "listings_count": 1
+}
+```
+
+- `listings_count` is included only when the query counted listings (`GET /equipment/categories`). It counts only **publicly visible** equipment listings (approved, available, active owner, active category), not every listing in the category.
+- Nested in `EquipmentListingResource.category`, the category omits `listings_count`.
+
+### 2.11 `EquipmentListingResource`
+
+```json
+{
+  "id": 1,
+  "title": "Mahindra 575 DI Tractor",
+  "description": "Reliable 45 HP tractor in excellent condition, …",
+  "brand": "Mahindra",
+  "model": "575 DI",
+  "price_per_day": 1800,
+  "is_available": true,
+  "status": "approved",
+  "status_label": "Approved",
+  "is_publicly_visible": true,
+  "location": {
+    "state_id": 1,
+    "state": "Maharashtra",
+    "district_id": 26,
+    "district": "Pune",
+    "taluka_id": 248,
+    "taluka": "Haveli",
+    "village_id": 29983,
+    "village": "Agalambe"
+  },
+  "approved_at": "2026-12-19T10:15:00+05:30",
+  "category": { "...": "EquipmentCategoryResource without listings_count" },
+  "equipment_owner_profile": { "...": "EquipmentOwnerProfileResource with user and location names" },
+  "images": [
+    {
+      "id": 1,
+      "url": "http://localhost:8000/storage/equipment/1/abc123.jpg",
+      "original_name": "tractor.jpg",
+      "sort_order": 0
+    }
+  ],
+  "created_at": "2026-12-19T10:15:00+05:30",
+  "updated_at": "2026-12-19T10:15:00+05:30"
+}
+```
+
+- `price_per_day` is a number (`float`); `is_available` and `is_publicly_visible` are booleans.
+- `is_publicly_visible` is computed: `status = "approved"` **and** `is_available = true` **and** the owner account (`equipment_owner_profile.user.is_active`) is active **and** the equipment category `is_active = true`. It does not control access to the owner or admin endpoints; those lists show every listing regardless of visibility.
+- `rejection_reason` and `rejected_at` are included only for the owning equipment owner and `super_admin`; for public and other viewers the keys are **omitted**. `approved_at` is always present (`null` when not approved).
+- `images` is ordered by `sort_order` and is always an array (`[]` when none).
+- `category`, `equipment_owner_profile` and `images` are included when their relations are loaded; every equipment listing endpoint loads them.
+- Public catalog endpoints never expose a listing whose computed visibility is false; they return `404` on detail and exclude it from lists and category counts.
+
+### 2.12 `EquipmentBookingResource`
+
+```json
+{
+  "id": 1,
+  "equipment_listing_id": 1,
+  "start_date": "2026-12-24",
+  "end_date": "2026-12-26",
+  "days": 3,
+  "note": "Need the tractor for deep ploughing before the next sowing cycle.",
+  "status": "requested",
+  "status_label": "Awaiting response",
+  "response_note": null,
+  "responded_at": null,
+  "completed_at": null,
+  "cancelled_at": null,
+  "listing": { "...": "EquipmentListingResource with category, images and owner profile" },
+  "renter": { "...": "UserSummaryResource for the farmer who requested the rental" },
+  "created_at": "2026-12-19T10:15:00+05:30",
+  "updated_at": "2026-12-19T10:15:00+05:30"
+}
+```
+
+- `start_date` and `end_date` are calendar dates in `Y-m-d` form (not timestamps); `days` is the inclusive day count (`end_date - start_date + 1`).
+- `status_label`: `requested` → `Awaiting response`, `approved` → `Approved`, `rejected` → `Rejected`, `completed` → `Completed`, `cancelled` → `Cancelled`.
+- `response_note`, `responded_at`, `completed_at` and `cancelled_at` are set by the relevant booking transitions and otherwise `null`.
+- `listing` and `renter` are included when loaded; every rental/booking endpoint loads both.
+
 ---
 
 ## 3. Public authentication endpoints
@@ -397,13 +528,13 @@ All four routes below are throttled at **12 requests/minute per IP** (and also c
 
 ### 3.1 `POST /register`
 
-Creates a farmer or buyer account and signs the user in.
+Creates a farmer, buyer or equipment owner account and signs the user in.
 
 **Body (JSON or form):**
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `role` | string | required, `farmer` or `buyer` |
+| `role` | string | required, `farmer`, `buyer` or `equipment_owner` |
 | `name` | string | required, 2–100 chars |
 | `email` | string | required, valid email, max 255, unique |
 | `mobile_number` | string | required, normalized to `^[6-9][0-9]{9}$`, unique |
@@ -420,12 +551,16 @@ Creates a farmer or buyer account and signs the user in.
 | `irrigation_type` | string | nullable (first farm) |
 | `farm_address` | string | nullable, max 500 (falls back to `address` when omitted) |
 | `buyer_type` | string | required for buyers |
+| `business_name` | string | required for equipment owners, trimmed, 2–120 chars |
+| `business_description` | string | nullable for equipment owners, trimmed, max 2000 |
+| `contact_number` | string | required for equipment owners, normalized (non-digits stripped, optional `91` prefix removed), `^[6-9][0-9]{9}$` (not required to be unique) |
 
 **Behaviour:**
 
 - `farmer`: one database transaction creates the user, attaches the `farmer` role, creates a `FarmerProfile` with `verification_status: "pending"`, and creates the **first farm** (same location as the profile, `is_primary: true`). The account is active immediately and can sign in, but it does not appear in the public directory until approved by an admin.
 - `buyer`: creates the user, attaches the `buyer` role and creates a `BuyerProfile`.
-- Writes an activity log entry (`farmer.registered` or `buyer.registered`).
+- `equipment_owner`: creates the user, attaches the `equipment_owner` role and creates an `EquipmentOwnerProfile` with the business name, description, contact number and service location. The account is **active immediately** and can sign in and open the equipment owner workspace; its equipment listings are still moderated before appearing publicly.
+- Writes an activity log entry (`farmer.registered`, `buyer.registered` or `equipment_owner.registered`).
 - Issues a Sanctum token.
 
 **Response `201 Created`:**
@@ -443,6 +578,8 @@ Creates a farmer or buyer account and signs the user in.
 ```
 
 Buyer message: `Buyer account created successfully. Welcome to AgriConnect!`
+
+Equipment owner message: `Equipment owner account created successfully. Add your equipment to start receiving rental requests.`
 
 ### 3.2 `POST /login`
 
@@ -494,7 +631,7 @@ All routes in this section require `Authorization: Bearer <token>` and an active
 
 ### 4.1 `GET /user` and `GET /profile`
 
-Both return the authenticated user as `UserResource`, including `roles`, `permissions`, the loaded `farmer_profile` or `buyer_profile` (both keys are present: one is the profile resource, the other is `null`), profile location names, and for farmers the farms with images and location names.
+Both return the authenticated user as `UserResource`, including `roles`, `permissions`, the loaded `farmer_profile`, `buyer_profile` and `equipment_owner_profile` (all three keys are present: the matching profile resource or `null`), profile location names, and for farmers the farms with images and location names.
 
 ### 4.2 `POST /logout`
 
@@ -543,6 +680,19 @@ Does not change verification status. Returns `200 OK` with `data`: full `UserRes
 Returns `200 OK` with `data`: full `UserResource`; message `Buyer profile updated.`
 
 `403` for a caller without the required role. Missing profile → `404`.
+
+### 4.7 `PUT /equipment-owner/profile` (role `equipment_owner` only)
+
+**Body (JSON or form):**
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `business_name` | string | required, trimmed, 2–120 chars |
+| `description` | string | nullable, trimmed, max 2000 chars |
+| `contact_number` | string | required, normalized (non-digits stripped, optional `91` prefix removed), `^[6-9][0-9]{9}$` (no uniqueness check) |
+| `state_id`, `district_id`, `taluka_id`, `village_id` | integer | required, valid hierarchy |
+
+Returns `200 OK` with `data`: full `UserResource` (`equipment_owner_profile` updated with location names); message `Equipment owner profile updated.` Does not write an activity log entry. `403` for a caller without the `equipment_owner` role. Missing profile → `404`.
 
 ---
 
@@ -721,12 +871,12 @@ Seeded permission matrix:
 
 | Role | Permissions |
 | --- | --- |
-| `super_admin` | all 9: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `produce.manage`, `produce.review`, `reports.view`, `locations.manage`, `settings.manage` |
-| `farmer` | `farms.manage`, `produce.manage` |
+| `super_admin` | all 12: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `produce.manage`, `produce.review`, `equipment.manage`, `equipment.book`, `equipment.review`, `reports.view`, `locations.manage`, `settings.manage` |
+| `farmer` | `farms.manage`, `produce.manage`, `equipment.book` |
 | `buyer` | none |
-| `equipment_owner` | none |
+| `equipment_owner` | `equipment.manage` |
 
-`locations.manage` and `settings.manage` exist in RBAC for future phases; no endpoint uses them yet. `produce.manage` is used by the farmer produce routes (which also require role `farmer`); `produce.review` gates the admin produce endpoints below.
+`locations.manage` and `settings.manage` exist in RBAC for future phases; no endpoint uses them yet. `produce.manage` is used by the farmer produce routes (which also require role `farmer`); `equipment.book` gates the farmer rental routes (also role `farmer`); `equipment.manage` gates the equipment owner workspace routes (also role `equipment_owner`); `produce.review` and `equipment.review` gate the admin produce and equipment endpoints below.
 
 ### 10.1 `GET /admin/dashboard` — `reports.view`
 
@@ -749,7 +899,11 @@ Returns:
       "pending_produce_listings": 2,
       "approved_produce_listings": 2,
       "rejected_produce_listings": 0,
-      "total_produce_listings": 4
+      "total_produce_listings": 4,
+      "pending_equipment_listings": 1,
+      "approved_equipment_listings": 2,
+      "rejected_equipment_listings": 1,
+      "total_equipment_listings": 4
     },
     "monthly_registrations": [
       { "label": "Jul 2026", "count": 0 }
@@ -764,6 +918,8 @@ Returns:
 - `monthly_registrations`: 6 entries, oldest month first, ending with the current month; `count` is the number of users whose `created_at` falls in that month. `label` format is `M Y` in the app timezone.
 - `recent_registrations`: up to 6 newest users as `UserResource` (with `roles`, `permissions`, `farmer_profile` including state/district names; states/districts only, no farms). Not paginated.
 - `pending_produce_listings`, `approved_produce_listings`, `rejected_produce_listings`, `total_produce_listings`: counts of all produce listings by review status, regardless of public visibility.
+- `pending_equipment_listings`, `approved_equipment_listings`, `rejected_equipment_listings`, `total_equipment_listings`: counts of all equipment listings by review status, regardless of public visibility.
+- `total_equipment_owners`: number of users holding the `equipment_owner` role.
 
 ### 10.2 `GET /admin/farmers` — `farmers.review`
 
@@ -867,6 +1023,20 @@ Recorded actions:
 | `produce.deleted` | farmer | Produce listing deleted (subject is the farmer profile; `properties.produce_listing_id`) |
 | `admin.produce_approved` | admin | Produce listing approved from pending or rejected |
 | `admin.produce_rejected` | admin | Produce listing rejected (includes `reason` property) |
+| `equipment_owner.registered` | new equipment owner | Equipment owner self-registration |
+| `equipment.created` | equipment owner | Equipment listing submitted for review |
+| `equipment.updated` | equipment owner | Equipment listing updated while pending or approved |
+| `equipment.resubmitted` | equipment owner | Rejected equipment listing edited and resubmitted (`status` returns to `pending`) |
+| `equipment.deleted` | equipment owner | Equipment listing deleted (subject is the owner profile; `properties.equipment_listing_id`) |
+| `rental.requested` | farmer | Rental request submitted (`properties.equipment_listing_id`; description includes the date range) |
+| `rental.approved` | equipment owner | Rental request approved (includes `response_note` property when one was supplied) |
+| `rental.rejected` | equipment owner | Rental request rejected (includes `response_note` property) |
+| `rental.completed` | equipment owner | Approved rental marked completed |
+| `rental.cancelled` | farmer | Rental request cancelled by the renter |
+| `admin.equipment_approved` | admin | Equipment listing approved from pending or rejected |
+| `admin.equipment_rejected` | admin | Equipment listing rejected (includes `reason` property) |
+
+All listing, rental and moderation actions use the relevant `EquipmentListing` or `EquipmentBooking` record as their subject (subject type is the model class short name) except `equipment.deleted`, whose subject is the `EquipmentOwnerProfile`.
 
 ### 10.10 `GET /admin/produce` — `produce.review`
 
@@ -901,9 +1071,190 @@ No body required. `{produce}` is the produce listing ID.
 - Returns `data`: updated `ProduceListingResource`, message `Produce listing rejected.`
 - The listing disappears from public endpoints immediately. The owning farmer sees the rejection reason on `GET /farmer/produce` and can edit and resubmit it (`POST /farmer/produce/{id}` with `_method=PUT`), which returns it to `pending`.
 
+### 10.13 `GET /admin/equipment` — `equipment.review`
+
+Paginated moderation list of equipment listings across all statuses.
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `status` | string | `pending` | `pending`, `approved`, `rejected`; any other value (including `all`) applies no status filter |
+| `search` | string | – | LIKE match on listing `title`, `brand`, `model`, category `name`, owner `business_name`, owner user `name` or owner user `email` |
+| `category_id` | integer | – | Exact `equipment_category_id` (ignored when ≤ 0) |
+| `per_page` | integer | `12` | Clamped to 5–50 |
+
+Order: newest first (`created_at` desc, `id` desc). Response: paginated `EquipmentListingResource` with review fields (`rejection_reason`, `rejected_at`, when the viewer is allowed), `is_publicly_visible`, category, images and owner profile, message `Equipment listings loaded.` Approved rows that are not publicly visible (for example unavailable equipment or an inactive owner account) are included with `is_publicly_visible: false` for oversight.
+
+### 10.14 `PUT /admin/equipment/{equipment}/approve` — `equipment.review`
+
+No body required. `{equipment}` is the equipment listing ID.
+
+- Approves a `pending` or `rejected` listing: sets `status = "approved"`, `rejection_reason = null`, `approved_at = now`, `rejected_at = null`, `reviewed_by = admin ID`.
+- Already-approved listing → `422`, `errors.status` = `This equipment listing is already approved.` Unknown listing → `404`.
+- Writes `admin.equipment_approved` (description `Approved equipment listing "{title}" from {owner user name}.`).
+- Returns `data`: updated `EquipmentListingResource` (with review fields and computed `is_publicly_visible`).
+- Message is `{title} is now approved and live on the equipment marketplace.` when the listing is publicly visible; otherwise `{title} is approved. It will appear on the equipment rental page once the owner's account is active and the equipment is marked available.` (the listing is saved and approved but remains hidden from public endpoints until all visibility conditions hold).
+
+### 10.15 `PUT /admin/equipment/{equipment}/reject` — `equipment.review`
+
+**Body:** `{ "reason": "..." }` — required string, trimmed, 5–500 characters; validation failures return `422` on `errors.reason`.
+
+- Rejects a `pending` or `approved` listing (approved listings can be taken down): sets `status = "rejected"`, stores `rejection_reason`, sets `rejected_at = now`, clears `approved_at`, records `reviewed_by = admin ID`.
+- Already-rejected listing → `422`, `errors.status` = `This equipment listing is already rejected.` Unknown listing → `404`.
+- Writes `admin.equipment_rejected` with `properties.reason` (description `Rejected equipment listing "{title}" from {owner user name}.`).
+- Returns `data`: updated `EquipmentListingResource`, message `Equipment listing rejected.`
+- The listing disappears from public endpoints immediately. The owning equipment owner sees the rejection reason on `GET /equipment-owner/equipment` and can edit and resubmit it (`POST /equipment-owner/equipment/{id}` with `_method=PUT`), which returns it to `pending`.
+
 ---
 
-## 11. Endpoint index
+## 11. Public equipment rental catalog
+
+No authentication required. Only **publicly visible** equipment listings are exposed publicly: `status = "approved"`, `is_available = true`, owning equipment owner account `is_active = true` and equipment category `is_active = true`. Pending, rejected, unavailable, inactive-owner and inactive-category listings behave as non-existent (`404` on detail), are excluded from lists and are not counted in category `listings_count`. `rejection_reason` and `rejected_at` are never exposed publicly.
+
+### 11.1 `GET /equipment/categories`
+
+Returns `data`: array of active `EquipmentCategoryResource` (with `listings_count` counting publicly visible listings only), ordered by `sort_order` then `name`. Not paginated. Message `Equipment categories loaded.`
+
+Seeded categories (9): Tractor, Harvester, Rotavator, Seed Drill, Sprayer, Thresher, Irrigation Pump, Trailer, Other.
+
+### 11.2 `GET /equipment`
+
+Query parameters:
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `search` | string | – | LIKE match on listing `title`, `description`, `brand`, `model`, category `name` or owner `business_name` |
+| `category_id` | integer | – | Exact `equipment_category_id` |
+| `district_id` | integer | – | Exact listing district (`equipment_listings.district_id`) |
+| `taluka_id` | integer | – | Exact listing taluka (`equipment_listings.taluka_id`) |
+| `available_from` | date `Y-m-d` | – | With `available_to`: exclude listings with a blocking (`requested` or `approved`) booking whose dates overlap the window |
+| `available_to` | date `Y-m-d` | – | With `available_from` (see below) |
+| `sort` | string | `newest` | `newest` (`created_at` desc, `id` desc), `price_asc` (`price_per_day` asc, `id` asc), `price_desc` (`price_per_day` desc, `id` desc); unknown values fall back to `newest` |
+| `per_page` | integer | `9` | Clamped to 3–24 |
+| `page` | integer | `1` | Standard pagination |
+
+Availability window rules: invalid or empty dates are ignored; if only one of `available_from` / `available_to` is valid, the same date is used for both endpoints; if `available_from` is after `available_to`, they are swapped. Overlap is inclusive on both ends. Completed, rejected and cancelled bookings do not block dates.
+
+Returns paginated `EquipmentListingResource` (public shape: no `rejection_reason` / `rejected_at`, includes category, images, owner profile with user and location names, and computed `is_publicly_visible: true`), message `Equipment listings loaded.` Filter and pagination query strings are preserved in pagination URLs.
+
+### 11.3 `GET /equipment/{equipment}`
+
+`{equipment}` is the equipment listing ID. Returns `data`: `EquipmentListingResource` (public shape), message `Equipment listing loaded.` A non-visible or unknown listing returns `404` with `The requested resource was not found.`
+
+---
+
+## 12. Equipment owner workspace (role `equipment_owner`)
+
+All routes require a Bearer token, an active account, the `equipment_owner` role and the `equipment.manage` permission (seeded on the `equipment_owner` role). A `super_admin` cannot use these routes unless the user also holds the `equipment_owner` role, because the `role:equipment_owner` middleware runs as well.
+
+- An owner can only see and modify their own equipment listings and bookings; another owner's listing or booking ID returns `404` (requests are validated first, so an invalid payload can return `422` before ownership is checked).
+- There is no separate show endpoint; `GET /equipment-owner/equipment` returns full `EquipmentListingResource` items including review fields.
+- Status lifecycle:
+  - Creating a listing sets `status = "pending"` and `is_available` defaults to `true`.
+  - Editing a `pending` listing keeps it `pending`; editing an `approved` listing keeps it `approved` (it stays publicly visible while the visibility conditions hold).
+  - Editing a `rejected` listing **resubmits** it: `status` becomes `pending`, and `rejection_reason`, `approved_at`, `rejected_at` and `reviewed_by` are cleared.
+  - `is_available: false` hides an approved listing from the public catalog without changing its `approved` status; setting it back to `true` makes it public again.
+- Images: see [section 1.5](#15-file-uploads-and-method-spoofing). At most 5 images and 4 MB each; the total after `remove_image_ids[]` plus newly uploaded `images[]` must not exceed 5 (`422`, `errors.images` = `An equipment listing can have at most 5 photographs.`). Removed image rows and files are deleted. Deleting a listing deletes all remaining image files.
+
+Store / update field rules:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `equipment_category_id` | integer | required, existing **active** equipment category |
+| `title` | string | required, trimmed, max 120 |
+| `description` | string | required, trimmed, 10–2000 chars |
+| `brand` | string | nullable, trimmed, max 80 |
+| `model` | string | nullable, trimmed, max 80 |
+| `price_per_day` | number | required, > 0, max 99999.99 |
+| `is_available` | boolean | nullable; defaults to `true` on create; on update, omitted/null leaves the current value unchanged |
+| `state_id`, `district_id`, `taluka_id`, `village_id` | integer | required, valid hierarchy (equipment service location) |
+| `images[]` | files | nullable array, max 5; each image JPG/JPEG/PNG/WebP, max 4096 KB |
+| `remove_image_ids[]` | integers | update only; nullable array max 20; only IDs belonging to this listing are removed |
+
+### 12.1 `GET /equipment-owner/equipment`
+
+Returns `data`: array of the owner's own `EquipmentListingResource`, newest first (`created_at` desc, `id` desc), not paginated. Includes `rejection_reason` and `rejected_at` because the viewer is the owner. Message `Your equipment listings loaded.`
+
+### 12.2 `POST /equipment-owner/equipment`
+
+Multipart form-data (or JSON when there are no images). Returns `201 Created` with `data`: the new `EquipmentListingResource` (status `pending`), message `Equipment listing submitted for review.` Writes activity log `equipment.created`.
+
+### 12.3 `PUT /equipment-owner/equipment/{equipment}` (also `PATCH`; multipart uses `POST` + `_method=PUT`)
+
+Full update: all required fields must be sent. Returns `data`: updated `EquipmentListingResource`. Message is `Equipment listing updated and resubmitted for review.` when the listing was `rejected` and is now `pending`; otherwise `Equipment listing updated successfully.` Writes `equipment.updated`, or `equipment.resubmitted` for a rejected listing. Unknown or unowned listing → `404`.
+
+### 12.4 `DELETE /equipment-owner/equipment/{equipment}`
+
+Deletes the listing, its image rows and its stored image files. Returns `200 OK`, **no `data`**, message `Equipment listing removed successfully.` Writes `equipment.deleted` with subject type `EquipmentOwnerProfile` and `properties.equipment_listing_id`. Unknown or unowned listing → `404`.
+
+### 12.5 `GET /equipment-owner/bookings`
+
+Returns `data`: array of `EquipmentBookingResource` for bookings on any of the owner's equipment listings, newest first (`created_at` desc, `id` desc), not paginated. Optional query `status` filters by booking status (`requested`, `approved`, `rejected`, `completed`, `cancelled`); an unrecognized value applies no filter. Message `Equipment booking requests loaded.`
+
+### 12.6 `PUT /equipment-owner/bookings/{booking}/approve`
+
+**Body (optional):** `{ "response_note": "..." }` — nullable string, trimmed, max 500; blank becomes `null`.
+
+- Only bookings in `requested` status can be approved; otherwise `422` on `errors.status`: `This booking request has already been approved.`, `This booking request was already rejected.`, `This booking request has already been completed.`, or `This booking request was cancelled by the farmer.`
+- Approval re-checks date conflicts against other blocking (`requested` / `approved`) bookings for the same listing; a conflict returns `422`, `errors.start_date` = `These dates overlap with another booking for this equipment. Please choose different dates.`
+- Sets `status = "approved"`, stores `response_note`, sets `responded_at = now`. Writes `rental.approved`.
+- Returns `data`: updated `EquipmentBookingResource`, message `Booking request approved.` Unknown or unowned booking → `404`.
+
+### 12.7 `PUT /equipment-owner/bookings/{booking}/reject`
+
+**Body:** `{ "response_note": "..." }` — required string, trimmed, 5–500 chars (`errors.response_note`, attribute `response note`).
+
+- Only bookings in `requested` status can be rejected; otherwise the same `422` `errors.status` messages as above.
+- Sets `status = "rejected"`, stores `response_note`, sets `responded_at = now`. Writes `rental.rejected` with `properties.response_note`.
+- Returns `data`: updated `EquipmentBookingResource`, message `Booking request rejected.` Unknown or unowned booking → `404`.
+
+### 12.8 `PUT /equipment-owner/bookings/{booking}/complete`
+
+No body required.
+
+- Only bookings in `approved` status can be completed; otherwise `422` on `errors.status`: `This booking has already been completed.` (completed), `Only approved bookings can be marked as completed.` (requested), `A rejected booking request cannot be completed.` (rejected), `A cancelled booking request cannot be completed.` (cancelled).
+- Sets `status = "completed"`, `completed_at = now`. Writes `rental.completed`. Completing frees the equipment dates for other bookings.
+- Returns `data`: updated `EquipmentBookingResource`, message `Booking marked as completed.` Unknown or unowned booking → `404`.
+
+---
+
+## 13. Farmer rental requests (role `farmer`, permission `equipment.book`)
+
+All routes require a Bearer token, an active account, the `farmer` role and the `equipment.book` permission (seeded on the `farmer` role). Bookings belong to the requesting farmer (`renter_id`); another farmer's booking ID returns `404`. Booking status rules (including approve/reject/complete) are described in [section 12](#12-equipment-owner-workspace-role-equipment_owner).
+
+### 13.1 `GET /farmer/rentals`
+
+Returns `data`: array of the farmer's own `EquipmentBookingResource` (with `listing` including category, images and owner profile, plus `renter`), newest first (`created_at` desc, `id` desc), not paginated, across all statuses. Message `Your rental requests loaded.`
+
+### 13.2 `POST /farmer/rentals`
+
+**Body:**
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `equipment_listing_id` | integer | required, existing equipment listing |
+| `start_date` | date `Y-m-d` | required, today or later |
+| `end_date` | date `Y-m-d` | required, on or after `start_date` |
+| `note` | string | nullable, trimmed, max 500 |
+
+**Behaviour:**
+
+- The listing must be publicly visible at request time; otherwise `422`, `errors.equipment_listing_id` = `This equipment is not currently available for booking.`
+- A farmer cannot request their own equipment (even if the user holds both roles): `422`, `errors.equipment_listing_id` = `You cannot request a rental for your own equipment.`
+- Dates overlapping any blocking (`requested` or `approved`) booking for that listing → `422`, `errors.start_date` = `These dates overlap with another booking for this equipment. Please choose different dates.` Rejected, cancelled and completed bookings do not block.
+- Creates the booking with `status = "requested"` and `days` = inclusive day count. Writes `rental.requested` with `properties.equipment_listing_id`.
+- Returns `201 Created` with `data`: new `EquipmentBookingResource` (with listing and renter), message `Rental request sent to the equipment owner.`
+
+### 13.3 `PUT /farmer/rentals/{rental}/cancel`
+
+No body required. `{rental}` is the booking ID.
+
+- Only bookings in `requested` or `approved` status can be cancelled; otherwise `422` on `errors.status`: `Completed bookings cannot be cancelled.` (completed), `Rejected booking requests cannot be cancelled.` (rejected), `This booking request is already cancelled.` (cancelled).
+- Sets `status = "cancelled"`, `cancelled_at = now`. Writes `rental.cancelled`. Cancelling releases the dates to other farmers.
+- Returns `data`: updated `EquipmentBookingResource`, message `Rental request cancelled.` Unknown or unowned booking → `404`.
+
+---
+
+## 14. Endpoint index
 
 | Method | Path | Access |
 | --- | --- | --- |
@@ -918,6 +1269,7 @@ No body required. `{produce}` is the produce listing ID.
 | `PUT` | `/profile/password` | Bearer + active |
 | `PUT` | `/farmer/profile` | Bearer + active + role `farmer` |
 | `PUT` | `/buyer/profile` | Bearer + active + role `buyer` |
+| `PUT` | `/equipment-owner/profile` | Bearer + active + role `equipment_owner` |
 | `GET` | `/locations/states` | Public |
 | `GET` | `/locations/states/{state}/districts` | Public |
 | `GET` | `/locations/districts/{district}/talukas` | Public |
@@ -927,6 +1279,9 @@ No body required. `{produce}` is the produce listing ID.
 | `GET` | `/categories` | Public |
 | `GET` | `/produce` | Public |
 | `GET` | `/produce/{produce}` | Public |
+| `GET` | `/equipment/categories` | Public |
+| `GET` | `/equipment` | Public |
+| `GET` | `/equipment/{equipment}` | Public |
 | `GET` | `/farms` | Bearer + active + role `farmer` |
 | `POST` | `/farms` | Bearer + active + role `farmer` |
 | `GET` | `/farms/{farm}` | Bearer + active + role `farmer` (owner only) |
@@ -936,6 +1291,17 @@ No body required. `{produce}` is the produce listing ID.
 | `POST` | `/farmer/produce` | Bearer + active + role `farmer` + `produce.manage` |
 | `PUT`, `PATCH` | `/farmer/produce/{produce}` | Bearer + active + role `farmer` + `produce.manage` (owner only; multipart via `POST` + `_method=PUT`) |
 | `DELETE` | `/farmer/produce/{produce}` | Bearer + active + role `farmer` + `produce.manage` (owner only) |
+| `GET` | `/farmer/rentals` | Bearer + active + role `farmer` + `equipment.book` |
+| `POST` | `/farmer/rentals` | Bearer + active + role `farmer` + `equipment.book` |
+| `PUT` | `/farmer/rentals/{rental}/cancel` | Bearer + active + role `farmer` + `equipment.book` (owner only) |
+| `GET` | `/equipment-owner/equipment` | Bearer + active + role `equipment_owner` + `equipment.manage` |
+| `POST` | `/equipment-owner/equipment` | Bearer + active + role `equipment_owner` + `equipment.manage` |
+| `PUT`, `PATCH` | `/equipment-owner/equipment/{equipment}` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner only; multipart via `POST` + `_method=PUT`) |
+| `DELETE` | `/equipment-owner/equipment/{equipment}` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner only) |
+| `GET` | `/equipment-owner/bookings` | Bearer + active + role `equipment_owner` + `equipment.manage` |
+| `PUT` | `/equipment-owner/bookings/{booking}/approve` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner of the booked equipment) |
+| `PUT` | `/equipment-owner/bookings/{booking}/reject` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner of the booked equipment) |
+| `PUT` | `/equipment-owner/bookings/{booking}/complete` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner of the booked equipment) |
 | `GET` | `/admin/dashboard` | Bearer + active + `reports.view` |
 | `GET` | `/admin/farmers` | Bearer + active + `farmers.review` |
 | `GET` | `/admin/farmers/pending` | Bearer + active + `farmers.review` |
@@ -944,6 +1310,9 @@ No body required. `{produce}` is the produce listing ID.
 | `GET` | `/admin/produce` | Bearer + active + `produce.review` |
 | `PUT` | `/admin/produce/{produce}/approve` | Bearer + active + `produce.review` |
 | `PUT` | `/admin/produce/{produce}/reject` | Bearer + active + `produce.review` |
+| `GET` | `/admin/equipment` | Bearer + active + `equipment.review` |
+| `PUT` | `/admin/equipment/{equipment}/approve` | Bearer + active + `equipment.review` |
+| `PUT` | `/admin/equipment/{equipment}/reject` | Bearer + active + `equipment.review` |
 | `GET` | `/admin/users` | Bearer + active + `users.view` |
 | `PUT` | `/admin/users/{user}/status` | Bearer + active + `users.manage` |
 | `GET` | `/admin/roles` | Bearer + active + `users.view` |

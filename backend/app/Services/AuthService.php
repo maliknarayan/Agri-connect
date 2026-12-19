@@ -68,6 +68,19 @@ class AuthService
 
                 $action = 'farmer.registered';
                 $description = "Farmer {$user->name} registered and is awaiting verification.";
+            } elseif ($roleName === 'equipment_owner') {
+                $user->equipmentOwnerProfile()->create([
+                    'business_name' => $data['business_name'],
+                    'description' => $data['business_description'] ?? null,
+                    'contact_number' => $data['contact_number'],
+                    'state_id' => $data['state_id'],
+                    'district_id' => $data['district_id'],
+                    'taluka_id' => $data['taluka_id'],
+                    'village_id' => $data['village_id'],
+                ]);
+
+                $action = 'equipment_owner.registered';
+                $description = "Equipment owner {$user->name} ({$data['business_name']}) registered.";
             } else {
                 $user->buyerProfile()->create([
                     'state_id' => $data['state_id'],
@@ -206,6 +219,10 @@ class AuthService
             'buyerProfile.district',
             'buyerProfile.taluka',
             'buyerProfile.village',
+            'equipmentOwnerProfile.state',
+            'equipmentOwnerProfile.district',
+            'equipmentOwnerProfile.taluka',
+            'equipmentOwnerProfile.village',
         ]);
     }
 }

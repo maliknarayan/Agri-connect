@@ -9,6 +9,9 @@ use App\Enums\ListingStatus;
 use App\Enums\ProduceUnit;
 use App\Enums\VerificationStatus;
 use App\Models\District;
+use App\Models\EquipmentCategory;
+use App\Models\EquipmentListing;
+use App\Models\EquipmentOwnerProfile;
 use App\Models\Farm;
 use App\Models\FarmerProfile;
 use App\Models\ProductCategory;
@@ -17,6 +20,7 @@ use App\Models\Role;
 use App\Models\Taluka;
 use App\Models\User;
 use App\Models\Village;
+use Database\Seeders\EquipmentCategorySeeder;
 use Database\Seeders\LocationSeeder;
 use Database\Seeders\ProductCategorySeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -37,7 +41,12 @@ abstract class FoundationTestCase extends TestCase
     {
         parent::setUp();
 
-        $this->seed([RolePermissionSeeder::class, LocationSeeder::class, ProductCategorySeeder::class]);
+        $this->seed([
+            RolePermissionSeeder::class,
+            LocationSeeder::class,
+            ProductCategorySeeder::class,
+            EquipmentCategorySeeder::class,
+        ]);
 
         $this->pune = $this->location('Pune', 'Haveli');
         $this->nashik = $this->location('Nashik', 'Dindori');
@@ -246,5 +255,77 @@ abstract class FoundationTestCase extends TestCase
             'address' => 'Baner, Pune',
             'buyer_type' => 'household',
         ], $overrides);
+    }
+
+    /**
+     * Valid equipment owner registration payload.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    protected function equipmentOwnerPayload(array $overrides = []): array
+    {
+        return array_merge([
+            'role' => 'equipment_owner',
+            'name' => 'Mahesh Owner',
+            'email' => 'owner@example.test',
+            'mobile_number' => '9812345671',
+            'password' => 'Owner@12345',
+            'password_confirmation' => 'Owner@12345',
+            'terms' => true,
+            'state_id' => $this->pune['state_id'],
+            'district_id' => $this->pune['district_id'],
+            'taluka_id' => $this->pune['taluka_id'],
+            'village_id' => $this->pune['village_id'],
+            'business_name' => 'Shinde Krishi Seva',
+            'business_description' => 'Tractors and harvesters for rent in Haveli.',
+            'contact_number' => '9812345672',
+        ], $overrides);
+    }
+
+    /**
+     * @param  array<string, mixed>  $userAttributes
+     * @param  array<string, mixed>  $profileAttributes
+     */
+    protected function createEquipmentOwner(array $userAttributes = [], array $profileAttributes = []): User
+    {
+        $user = $this->userWithRole('equipment_owner', $userAttributes);
+
+        $user->equipmentOwnerProfile()->create(array_merge([
+            'business_name' => 'Test Farm Equipment',
+            'description' => 'Well-maintained farm machinery available for rent.',
+            'contact_number' => '9812345670',
+            'state_id' => $this->pune['state_id'],
+            'district_id' => $this->pune['district_id'],
+            'taluka_id' => $this->pune['taluka_id'],
+            'village_id' => $this->pune['village_id'],
+        ], $profileAttributes));
+
+        return $user->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function createEquipmentListing(EquipmentOwnerProfile $profile, array $attributes = []): EquipmentListing
+    {
+        $category = EquipmentCategory::query()->where('slug', 'tractor')->firstOrFail();
+
+        return EquipmentListing::query()->create(array_merge([
+            'equipment_owner_profile_id' => $profile->id,
+            'equipment_category_id' => $category->id,
+            'title' => 'Mahindra Tractor',
+            'description' => 'Well-maintained 45 HP tractor available for daily rent.',
+            'brand' => 'Mahindra',
+            'model' => '575 DI',
+            'price_per_day' => 1800,
+            'state_id' => $this->pune['state_id'],
+            'district_id' => $this->pune['district_id'],
+            'taluka_id' => $this->pune['taluka_id'],
+            'village_id' => $this->pune['village_id'],
+            'is_available' => true,
+            'status' => ListingStatus::Approved,
+            'approved_at' => now(),
+        ], $attributes));
     }
 }

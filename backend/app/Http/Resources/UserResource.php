@@ -37,6 +37,10 @@ class UserResource extends JsonResource
                 'buyerProfile',
                 fn () => $this->buyerProfile ? new BuyerProfileResource($this->buyerProfile) : null
             ),
+            'equipment_owner_profile' => $this->whenLoaded(
+                'equipmentOwnerProfile',
+                fn () => $this->equipmentOwnerProfile ? new EquipmentOwnerProfileResource($this->equipmentOwnerProfile) : null
+            ),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

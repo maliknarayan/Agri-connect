@@ -68,6 +68,22 @@ class User extends Authenticatable
     }
 
     /**
+     * @return HasOne<EquipmentOwnerProfile, $this>
+     */
+    public function equipmentOwnerProfile(): HasOne
+    {
+        return $this->hasOne(EquipmentOwnerProfile::class);
+    }
+
+    /**
+     * @return HasMany<EquipmentBooking, $this>
+     */
+    public function rentalBookings(): HasMany
+    {
+        return $this->hasMany(EquipmentBooking::class, 'renter_id');
+    }
+
+    /**
      * @return HasMany<ActivityLog, $this>
      */
     public function activityLogs(): HasMany

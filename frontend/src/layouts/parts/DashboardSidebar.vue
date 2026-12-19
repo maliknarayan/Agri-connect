@@ -4,6 +4,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import {
   Activity,
+  Building2,
+  CalendarDays,
   ClipboardCheck,
   House,
   LayoutDashboard,
@@ -12,6 +14,7 @@ import {
   ShoppingBasket,
   Sprout,
   Store,
+  Tractor,
   UserRound,
   Users,
   Wheat,
@@ -57,6 +60,7 @@ const navItems = computed(() => {
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
         { to: `${base}/farms`, label: 'My farms', icon: Sprout },
         { to: `${base}/produce`, label: 'My produce', icon: ShoppingBasket },
+        { to: `${base}/rentals`, label: 'Equipment rentals', icon: Tractor },
         { to: `${base}/profile`, label: 'Farmer profile', icon: UserRound },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
       ]
@@ -69,6 +73,9 @@ const navItems = computed(() => {
     case 'equipment_owner':
       return [
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
+        { to: `${base}/equipment`, label: 'My equipment', icon: Tractor },
+        { to: `${base}/bookings`, label: 'Booking requests', icon: CalendarDays },
+        { to: `${base}/profile`, label: 'Business profile', icon: Building2 },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
       ]
     case 'super_admin':
@@ -76,6 +83,7 @@ const navItems = computed(() => {
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
         { to: `${base}/farmers`, label: 'Farmer approvals', icon: ClipboardCheck },
         { to: `${base}/produce`, label: 'Produce moderation', icon: Store },
+        { to: `${base}/equipment`, label: 'Equipment moderation', icon: Tractor },
         { to: `${base}/users`, label: 'Users', icon: Users },
         { to: `${base}/activity-logs`, label: 'Activity logs', icon: Activity },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
@@ -101,6 +109,7 @@ const otherSpaces = computed(() =>
 const publicLinks = [
   { to: { name: 'home' }, label: 'Public home', icon: House },
   { to: { name: 'marketplace' }, label: 'Produce marketplace', icon: ShoppingBasket },
+  { to: { name: 'equipment' }, label: 'Equipment rental', icon: Tractor },
   { to: { name: 'farmers' }, label: 'Find farmers', icon: Wheat },
 ]
 

@@ -56,15 +56,53 @@ class RegistrationTest extends FoundationTestCase
         $this->assertNull($user->farmerProfile);
     }
 
-    public function test_registration_cannot_assign_admin_or_equipment_roles(): void
+    public function test_registration_cannot_assign_admin_roles(): void
     {
-        foreach (['super_admin', 'equipment_owner', 'admin'] as $role) {
+        foreach (['super_admin', 'admin'] as $role) {
             $this->postJson('/api/register', $this->buyerPayload(['role' => $role]))
                 ->assertUnprocessable()
                 ->assertJsonValidationErrors('role');
         }
 
         $this->assertDatabaseCount('users', 0);
+    }
+
+    public function test_equipment_owner_can_register_with_business_profile(): void
+    {
+        $response = $this->postJson('/api/register', $this->equipmentOwnerPayload([
+            'contact_number' => '+91 98123 45672',
+        ]));
+
+        $response->assertCreated()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Equipment owner account created successfully. Add your equipment to start receiving rental requests.')
+            ->assertJsonPath('data.user.email', 'owner@example.test')
+            ->assertJsonPath('data.user.roles.0.name', 'equipment_owner')
+            ->assertJsonPath('data.user.permissions.0', 'equipment.manage')
+            ->assertJsonPath('data.user.equipment_owner_profile.business_name', 'Shinde Krishi Seva')
+            ->assertJsonPath('data.user.equipment_owner_profile.contact_number', '9812345672')
+            ->assertJsonPath('data.user.equipment_owner_profile.location.district', 'Pune')
+            ->assertJsonPath('data.user.farmer_profile', null)
+            ->assertJsonPath('data.user.buyer_profile', null)
+            ->assertJsonMissingPath('data.user.password');
+
+        $user = User::query()->where('email', 'owner@example.test')->firstOrFail();
+        $this->assertTrue($user->hasRole('equipment_owner'));
+        $this->assertTrue($user->is_active);
+        $this->assertNotNull($user->equipmentOwnerProfile);
+        $this->assertTrue(ActivityLog::query()->where('action', 'equipment_owner.registered')->where('user_id', $user->id)->exists());
+    }
+
+    public function test_equipment_owner_registration_requires_business_fields(): void
+    {
+        $this->postJson('/api/register', $this->equipmentOwnerPayload([
+            'business_name' => '',
+            'contact_number' => '12345',
+        ]))->assertUnprocessable()
+            ->assertJsonValidationErrors(['business_name', 'contact_number']);
+
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('equipment_owner_profiles', 0);
     }
 
     public function test_registration_rejects_inconsistent_location_hierarchy(): void

@@ -23,3 +23,7 @@ export function updateFarmerProfile(payload) {
 export function updateBuyerProfile(payload) {
   return api.put('/buyer/profile', payload)
 }
+
+export function updateEquipmentOwnerProfile(payload) {
+  return api.put('/equipment-owner/profile', payload)
+}

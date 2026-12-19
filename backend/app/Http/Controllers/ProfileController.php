@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Profile\UpdateBuyerProfileRequest;
+use App\Http\Requests\Profile\UpdateEquipmentOwnerProfileRequest;
 use App\Http\Requests\Profile\UpdateFarmerProfileRequest;
 use App\Http\Requests\Profile\UpdatePasswordRequest;
 use App\Http\Requests\Profile\UpdateProfileRequest;
@@ -63,5 +64,12 @@ class ProfileController extends Controller
         $user = $this->profiles->updateBuyerProfile($request->user(), $request->validated());
 
         return ApiResponse::success(new UserResource($user), 'Buyer profile updated.');
+    }
+
+    public function updateEquipmentOwnerProfile(UpdateEquipmentOwnerProfileRequest $request): JsonResponse
+    {
+        $user = $this->profiles->updateEquipmentOwnerProfile($request->user(), $request->validated());
+
+        return ApiResponse::success(new UserResource($user), 'Equipment owner profile updated.');
     }
 }

@@ -28,10 +28,21 @@ class RegisterRequest extends FormRequest
             $mobile = substr($mobile, 2);
         }
 
+        $contact = preg_replace('/\D+/', '', (string) $this->input('contact_number'));
+
+        if (is_string($contact) && strlen($contact) === 12 && str_starts_with($contact, '91')) {
+            $contact = substr($contact, 2);
+        }
+
         $this->merge([
             'name' => trim((string) $this->input('name')),
             'email' => strtolower(trim((string) $this->input('email'))),
             'mobile_number' => $mobile,
+            'business_name' => trim((string) $this->input('business_name')),
+            'business_description' => $this->filled('business_description')
+                ? trim((string) $this->input('business_description'))
+                : null,
+            'contact_number' => $contact,
         ]);
     }
 
@@ -41,7 +52,7 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         return array_merge([
-            'role' => ['required', Rule::in(['farmer', 'buyer'])],
+            'role' => ['required', Rule::in(['farmer', 'buyer', 'equipment_owner'])],
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'email' => ['required', 'string', 'email:rfc', 'max:255', Rule::unique('users', 'email')],
             'mobile_number' => [
@@ -66,6 +77,16 @@ class RegisterRequest extends FormRequest
 
             // Buyer registration.
             'buyer_type' => ['required_if:role,buyer', 'nullable', Rule::enum(BuyerType::class)],
+
+            // Equipment owner registration.
+            'business_name' => ['required_if:role,equipment_owner', 'nullable', 'string', 'min:2', 'max:120'],
+            'business_description' => ['nullable', 'string', 'max:2000'],
+            'contact_number' => [
+                'required_if:role,equipment_owner',
+                'nullable',
+                'string',
+                'regex:/^[6-9][0-9]{9}$/',
+            ],
         ], $this->locationRules());
     }
 
@@ -84,6 +105,9 @@ class RegisterRequest extends FormRequest
             'primary_crops' => 'primary crops',
             'farming_type' => 'farming type',
             'buyer_type' => 'buyer type',
+            'business_name' => 'business name',
+            'business_description' => 'business description',
+            'contact_number' => 'contact number',
         ];
     }
 }

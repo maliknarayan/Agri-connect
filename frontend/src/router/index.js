@@ -41,6 +41,18 @@ const routes = [
         meta: { title: 'Produce details' },
       },
       {
+        path: 'equipment',
+        name: 'equipment',
+        component: () => import('@/views/public/EquipmentMarketplaceView.vue'),
+        meta: { title: 'Equipment rental' },
+      },
+      {
+        path: 'equipment/:id(\\d+)',
+        name: 'equipment-detail',
+        component: () => import('@/views/public/EquipmentDetailView.vue'),
+        meta: { title: 'Equipment details' },
+      },
+      {
         path: 'forbidden',
         name: 'forbidden',
         component: () => import('@/views/public/ForbiddenView.vue'),
@@ -120,6 +132,12 @@ const routes = [
         meta: { title: 'My produce listings' },
       },
       {
+        path: 'rentals',
+        name: 'farmer-rentals',
+        component: () => import('@/views/farmer/FarmerRentalsView.vue'),
+        meta: { title: 'My equipment rentals', permission: 'equipment.book' },
+      },
+      {
         path: 'profile',
         name: 'farmer-profile',
         component: () => import('@/views/farmer/FarmerProfileView.vue'),
@@ -170,6 +188,24 @@ const routes = [
         meta: { title: 'Equipment owner overview' },
       },
       {
+        path: 'equipment',
+        name: 'equipment-owner-equipment',
+        component: () => import('@/views/equipment/EquipmentOwnerEquipmentView.vue'),
+        meta: { title: 'My equipment' },
+      },
+      {
+        path: 'bookings',
+        name: 'equipment-owner-bookings',
+        component: () => import('@/views/equipment/EquipmentOwnerBookingsView.vue'),
+        meta: { title: 'Booking requests' },
+      },
+      {
+        path: 'profile',
+        name: 'equipment-owner-profile',
+        component: () => import('@/views/equipment/EquipmentOwnerProfileView.vue'),
+        meta: { title: 'Business profile' },
+      },
+      {
         path: 'account',
         name: 'equipment-owner-account',
         component: () => import('@/views/shared/AccountSettingsView.vue'),
@@ -199,6 +235,12 @@ const routes = [
         name: 'admin-produce',
         component: () => import('@/views/admin/AdminProduceView.vue'),
         meta: { title: 'Produce moderation' },
+      },
+      {
+        path: 'equipment',
+        name: 'admin-equipment',
+        component: () => import('@/views/admin/AdminEquipmentView.vue'),
+        meta: { title: 'Equipment moderation', permission: 'equipment.review' },
       },
       {
         path: 'users',

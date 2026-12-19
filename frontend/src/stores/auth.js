@@ -25,6 +25,7 @@ export const useAuthStore = defineStore('auth', () => {
   const dashboardPath = computed(() => DASHBOARD_PATHS[primaryRole.value] ?? '/')
   const farmerProfile = computed(() => user.value?.farmer_profile ?? null)
   const buyerProfile = computed(() => user.value?.buyer_profile ?? null)
+  const equipmentOwnerProfile = computed(() => user.value?.equipment_owner_profile ?? null)
 
   function setSession(payload) {
     token.value = payload.token
@@ -125,6 +126,7 @@ export const useAuthStore = defineStore('auth', () => {
     dashboardPath,
     farmerProfile,
     buyerProfile,
+    equipmentOwnerProfile,
     setUser,
     hasRole,
     hasPermission,

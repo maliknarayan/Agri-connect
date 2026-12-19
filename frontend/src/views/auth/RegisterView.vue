@@ -8,6 +8,7 @@ import {
   Handshake,
   MapPin,
   Sprout,
+  Tractor,
   UserPlus,
   UserRound,
   Wheat,
@@ -31,7 +32,8 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
 
-const role = ref(route.query.role === 'buyer' ? 'buyer' : 'farmer')
+const ROLES = ['farmer', 'buyer', 'equipment_owner']
+const role = ref(ROLES.includes(String(route.query.role)) ? String(route.query.role) : 'farmer')
 
 const form = reactive({
   name: '',
@@ -53,6 +55,9 @@ const form = reactive({
   irrigation_type: null,
   farm_address: '',
   buyer_type: null,
+  business_name: '',
+  business_description: '',
+  contact_number: '',
 })
 
 const errors = ref({})
@@ -61,9 +66,12 @@ const submitting = ref(false)
 const formCard = ref(null)
 
 const isFarmer = computed(() => role.value === 'farmer')
+const isBuyer = computed(() => role.value === 'buyer')
+const isEquipmentOwner = computed(() => role.value === 'equipment_owner')
 const submitLabel = computed(() => {
   if (submitting.value) return isFarmer.value ? 'Submitting registration…' : 'Creating account…'
-  return isFarmer.value ? 'Create farmer account' : 'Create buyer account'
+  if (isFarmer.value) return 'Create farmer account'
+  return isEquipmentOwner.value ? 'Create equipment owner account' : 'Create buyer account'
 })
 
 const accountFieldNames = [
@@ -143,6 +151,10 @@ async function handleSubmit() {
     payload.land_unit = form.land_unit
     payload.irrigation_type = form.irrigation_type || null
     payload.farm_address = form.farm_address.trim() || null
+  } else if (isEquipmentOwner.value) {
+    payload.business_name = form.business_name.trim()
+    payload.business_description = form.business_description.trim() || null
+    payload.contact_number = form.contact_number.replace(/\D+/g, '')
   } else {
     payload.buyer_type = form.buyer_type
   }
@@ -154,11 +166,17 @@ async function handleSubmit() {
       response?.message ||
       (isFarmer.value
         ? 'Farmer registration submitted. Your profile is pending admin verification.'
-        : 'Buyer account created successfully. Welcome to AgriConnect!')
+        : isEquipmentOwner.value
+          ? 'Equipment owner account created successfully. Add your equipment to start receiving rental requests.'
+          : 'Buyer account created successfully. Welcome to AgriConnect!')
 
     toast.add({
       severity: 'success',
-      summary: isFarmer.value ? 'Registration submitted' : 'Welcome to AgriConnect!',
+      summary: isFarmer.value
+        ? 'Registration submitted'
+        : isEquipmentOwner.value
+          ? 'Equipment owner account created'
+          : 'Welcome to AgriConnect!',
       detail: message,
       life: 4500,
     })
@@ -175,8 +193,14 @@ async function handleSubmit() {
         ),
       )
       const hasBuyerErrors = Boolean(apiError.errors.buyer_type)
+      const hasEquipmentErrors = Object.keys(apiError.errors).some((key) =>
+        ['business_name', 'business_description', 'contact_number'].some(
+          (field) => key === field || key.startsWith(`${field}.`),
+        ),
+      )
       if (hasFarmerErrors && !isFarmer.value) role.value = 'farmer'
-      if (hasBuyerErrors && isFarmer.value) role.value = 'buyer'
+      else if (hasBuyerErrors && !isBuyer.value) role.value = 'buyer'
+      else if (hasEquipmentErrors && !isEquipmentOwner.value) role.value = 'equipment_owner'
       scrollToFormTop()
     } else {
       generalError.value = apiError.message
@@ -197,7 +221,7 @@ async function handleSubmit() {
     </p>
 
     <!-- Role picker -->
-    <div class="mt-6 grid gap-3 sm:grid-cols-2" role="tablist" aria-label="Account type">
+    <div class="mt-6 grid gap-3 sm:grid-cols-3" role="tablist" aria-label="Account type">
       <button
         type="button"
         role="tab"
@@ -227,10 +251,10 @@ async function handleSubmit() {
       <button
         type="button"
         role="tab"
-        :aria-selected="!isFarmer"
+        :aria-selected="isBuyer"
         class="flex items-start gap-3 rounded-2xl border-2 p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         :class="
-          !isFarmer
+          isBuyer
             ? 'border-harvest-500 bg-harvest-50/70 shadow-sm'
             : 'border-brand-100 bg-white hover:border-harvest-400/70'
         "
@@ -238,7 +262,7 @@ async function handleSubmit() {
       >
         <span
           class="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
-          :class="!isFarmer ? 'bg-harvest-500 text-white' : 'bg-harvest-50 text-harvest-700'"
+          :class="isBuyer ? 'bg-harvest-500 text-white' : 'bg-harvest-50 text-harvest-700'"
         >
           <Handshake :size="19" aria-hidden="true" />
         </span>
@@ -246,6 +270,32 @@ async function handleSubmit() {
           <span class="block text-sm font-bold text-ink">I'm a buyer</span>
           <span class="mt-0.5 block text-xs leading-relaxed text-muted">
             Create a buyer profile and discover verified farmers.
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="isEquipmentOwner"
+        class="flex items-start gap-3 rounded-2xl border-2 p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+        :class="
+          isEquipmentOwner
+            ? 'border-brand-800 bg-sand/70 shadow-sm'
+            : 'border-brand-100 bg-white hover:border-brand-300'
+        "
+        @click="role = 'equipment_owner'"
+      >
+        <span
+          class="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+          :class="isEquipmentOwner ? 'bg-brand-900 text-white' : 'bg-sand text-brand-800'"
+        >
+          <Tractor :size="19" aria-hidden="true" />
+        </span>
+        <span>
+          <span class="block text-sm font-bold text-ink">I'm an equipment owner</span>
+          <span class="mt-0.5 block text-xs leading-relaxed text-muted">
+            List tractors, harvesters and farm machinery for rent.
           </span>
         </span>
       </button>
@@ -533,7 +583,7 @@ async function handleSubmit() {
       </section>
 
       <!-- Buyer details -->
-      <section v-else class="surface-card p-5 sm:p-7">
+      <section v-else-if="isBuyer" class="surface-card p-5 sm:p-7">
         <div class="flex items-center gap-3">
           <span class="grid h-10 w-10 place-items-center rounded-xl bg-harvest-50 text-harvest-700 ring-1 ring-inset ring-harvest-100">
             <Handshake :size="19" aria-hidden="true" />
@@ -559,6 +609,85 @@ async function handleSubmit() {
         </div>
       </section>
 
+      <!-- Equipment owner details -->
+      <section v-else class="surface-card p-5 sm:p-7">
+        <div class="flex items-center gap-3">
+          <span class="grid h-10 w-10 place-items-center rounded-xl bg-sand text-brand-800 ring-1 ring-inset ring-brand-100">
+            <Tractor :size="19" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 class="text-base font-bold text-ink">Equipment business details</h2>
+            <p class="text-sm text-muted">
+              Farmers see this on your equipment listings. You can start listing equipment right after registering.
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-6 grid gap-5 sm:grid-cols-2">
+          <FormField
+            label="Business / equipment name"
+            for-id="register-business-name"
+            :error="fieldError(errors, 'business_name')"
+            hint="For example “Shinde Krishi Seva” or your farm name."
+            required
+          >
+            <InputText
+              id="register-business-name"
+              v-model="form.business_name"
+              type="text"
+              maxlength="120"
+              autocomplete="organization"
+              placeholder="Your equipment business name"
+              :invalid="Boolean(fieldError(errors, 'business_name'))"
+            />
+          </FormField>
+
+          <FormField
+            label="Business contact number"
+            for-id="register-contact-number"
+            :error="fieldError(errors, 'contact_number')"
+            hint="10-digit Indian mobile number. Farmers will call this number."
+            required
+          >
+            <div class="flex">
+              <span class="inline-flex shrink-0 items-center rounded-l-[0.7rem] border border-r-0 border-[#d6cdb9] bg-cream px-3 text-sm font-semibold text-muted">
+                +91
+              </span>
+              <InputText
+                id="register-contact-number"
+                v-model="form.contact_number"
+                type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="9876543210"
+                class="rounded-l-none"
+                :invalid="Boolean(fieldError(errors, 'contact_number'))"
+              />
+            </div>
+          </FormField>
+
+          <div class="sm:col-span-2">
+            <FormField
+              label="Business description"
+              for-id="register-business-description"
+              :error="fieldError(errors, 'business_description')"
+              hint="Optional. Mention the machines you offer, service area or operator details."
+              optional
+            >
+              <Textarea
+                id="register-business-description"
+                v-model="form.business_description"
+                rows="3"
+                auto-resize
+                maxlength="2000"
+                placeholder="e.g. Family-run equipment rental offering tractors, harvesters and rotavators with operator."
+                :invalid="Boolean(fieldError(errors, 'business_description'))"
+              />
+            </FormField>
+          </div>
+        </div>
+      </section>
+
       <!-- Declaration -->
       <section class="surface-card p-5 sm:p-7">
         <div class="flex items-start gap-3">
@@ -572,7 +701,8 @@ async function handleSubmit() {
           <div>
             <label for="register-terms" class="text-sm font-medium leading-relaxed text-ink">
               I confirm that the information provided is accurate and complete, and I understand that farmer
-              profiles are reviewed by the AgriConnect admin team before appearing in the public directory.
+              profiles and equipment listings are reviewed by the AgriConnect admin team before appearing in the
+              public directory and equipment rental catalog.
             </label>
             <p v-if="fieldError(errors, 'terms')" class="field-error" role="alert">
               {{ fieldError(errors, 'terms') }}

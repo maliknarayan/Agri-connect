@@ -105,4 +105,28 @@ class ProfileService
 
         return $this->auth->loadProfile($user->fresh());
     }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function updateEquipmentOwnerProfile(User $user, array $data): User
+    {
+        $profile = $user->equipmentOwnerProfile;
+
+        if (! $profile) {
+            abort(404, 'Equipment owner profile not found.');
+        }
+
+        $profile->update([
+            'business_name' => $data['business_name'],
+            'description' => $data['description'] ?? null,
+            'contact_number' => $data['contact_number'],
+            'state_id' => $data['state_id'],
+            'district_id' => $data['district_id'],
+            'taluka_id' => $data['taluka_id'],
+            'village_id' => $data['village_id'],
+        ]);
+
+        return $this->auth->loadProfile($user->fresh());
+    }
 }

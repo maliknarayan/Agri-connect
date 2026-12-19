@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\BuyerType;
+use App\Enums\EquipmentBookingStatus;
 use App\Enums\FarmingType;
 use App\Enums\IrrigationType;
 use App\Enums\LandUnit;
@@ -10,6 +11,10 @@ use App\Enums\ListingStatus;
 use App\Enums\ProduceUnit;
 use App\Enums\VerificationStatus;
 use App\Models\District;
+use App\Models\EquipmentBooking;
+use App\Models\EquipmentCategory;
+use App\Models\EquipmentListing;
+use App\Models\EquipmentOwnerProfile;
 use App\Models\Farm;
 use App\Models\FarmerProfile;
 use App\Models\ProductCategory;
@@ -183,7 +188,7 @@ class DemoUserSeeder extends Seeder
             'buyer_type' => BuyerType::Household,
         ]);
 
-        // Equipment owner (equipment module arrives in Phase 4).
+        // Equipment owner with a service profile, listings and sample bookings.
         $owner = $this->upsertUser(
             'Mahesh Shinde',
             'equipment@agriconnect.test',
@@ -191,6 +196,125 @@ class DemoUserSeeder extends Seeder
             env('DEMO_EQUIPMENT_PASSWORD', 'Equipment@12345')
         );
         $this->syncRole($owner, 'equipment_owner');
+
+        $ownerProfile = $owner->equipmentOwnerProfile()->updateOrCreate([], [
+            'business_name' => 'Shinde Krishi Seva',
+            'description' => 'Family-run farm equipment rental in Haveli, Pune. Well-maintained tractors, harvesters and implements with experienced operators available on request.',
+            'contact_number' => '9876500004',
+            'state_id' => $pune['state_id'],
+            'district_id' => $pune['district_id'],
+            'taluka_id' => $pune['taluka_id'],
+            'village_id' => $pune['village_id'],
+        ]);
+
+        $tractor = $this->seedEquipmentListing($ownerProfile, 'tractor', $pune, [
+            'title' => 'Mahindra 575 DI Tractor',
+            'description' => 'Reliable 45 HP tractor in excellent condition, ideal for ploughing, tilling and hauling on medium-sized farms. Trailer hitch available on request.',
+            'brand' => 'Mahindra',
+            'model' => '575 DI',
+            'price_per_day' => 1800,
+            'is_available' => true,
+            'status' => ListingStatus::Approved,
+        ], $admin);
+
+        $harvester = $this->seedEquipmentListing($ownerProfile, 'harvester', $pune, [
+            'title' => 'Kubota DC-70 Combine Harvester',
+            'description' => 'Track-mounted combine harvester for paddy and wheat. Includes an experienced operator for the full rental period.',
+            'brand' => 'Kubota',
+            'model' => 'DC-70',
+            'price_per_day' => 4500,
+            'is_available' => true,
+            'status' => ListingStatus::Approved,
+        ], $admin);
+
+        $this->seedEquipmentListing($ownerProfile, 'rotavator', $pune, [
+            'title' => 'Shaktiman Rotavator 6 ft',
+            'description' => 'Heavy-duty 6 feet rotavator with sharp blades, suitable for quick seedbed preparation before sowing.',
+            'brand' => 'Shaktiman',
+            'model' => 'Sikander',
+            'price_per_day' => 600,
+            'is_available' => true,
+            'status' => ListingStatus::Pending,
+        ], $admin);
+
+        $this->seedEquipmentListing($ownerProfile, 'irrigation-pump', $pune, [
+            'title' => 'Kirloskar Diesel Water Pump',
+            'description' => '5 HP diesel water pump for field irrigation. The listing was rejected because the service record was not attached.',
+            'brand' => 'Kirloskar',
+            'model' => 'Star',
+            'price_per_day' => 350,
+            'is_available' => true,
+            'status' => ListingStatus::Rejected,
+            'rejection_reason' => 'Service history and ownership papers were not attached. Please relist with clear documents.',
+        ], $admin);
+
+        // Sample rental requests from the approved demo farmer.
+        if (! $approvedFarmer->rentalBookings()->where('equipment_listing_id', $tractor->id)->exists()) {
+            EquipmentBooking::query()->create([
+                'equipment_listing_id' => $tractor->id,
+                'renter_id' => $approvedFarmer->id,
+                'start_date' => now()->addDays(5)->toDateString(),
+                'end_date' => now()->addDays(7)->toDateString(),
+                'days' => 3,
+                'note' => 'Need the tractor for deep ploughing before the next sowing cycle.',
+                'status' => EquipmentBookingStatus::Requested,
+            ]);
+        }
+
+        if (! $approvedFarmer->rentalBookings()->where('equipment_listing_id', $harvester->id)->exists()) {
+            EquipmentBooking::query()->create([
+                'equipment_listing_id' => $harvester->id,
+                'renter_id' => $approvedFarmer->id,
+                'start_date' => now()->addDays(12)->toDateString(),
+                'end_date' => now()->addDays(13)->toDateString(),
+                'days' => 2,
+                'note' => 'Harvesting paddy on the two-acre plot behind the orchard.',
+                'status' => EquipmentBookingStatus::Approved,
+                'response_note' => 'Please collect the harvester from our Haveli yard by 8 AM on the start date.',
+                'responded_at' => now(),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array{state_id: int, district_id: int, taluka_id: int, village_id: int}  $location
+     * @param  array<string, mixed>  $attributes
+     */
+    private function seedEquipmentListing(
+        EquipmentOwnerProfile $profile,
+        string $categorySlug,
+        array $location,
+        array $attributes,
+        ?User $reviewer
+    ): EquipmentListing {
+        $category = EquipmentCategory::query()->where('slug', $categorySlug)->firstOrFail();
+        $status = $attributes['status'] instanceof ListingStatus
+            ? $attributes['status']
+            : ListingStatus::Pending;
+
+        return $profile->listings()->updateOrCreate(
+            ['title' => $attributes['title']],
+            array_merge([
+                'equipment_category_id' => $category->id,
+                'description' => '',
+                'brand' => null,
+                'model' => null,
+                'price_per_day' => 0,
+                'state_id' => $location['state_id'],
+                'district_id' => $location['district_id'],
+                'taluka_id' => $location['taluka_id'],
+                'village_id' => $location['village_id'],
+                'is_available' => true,
+            ], $attributes, [
+                'status' => $status,
+                'rejection_reason' => $status === ListingStatus::Rejected ? ($attributes['rejection_reason'] ?? null) : null,
+                'approved_at' => $status === ListingStatus::Approved ? now() : null,
+                'rejected_at' => $status === ListingStatus::Rejected ? now() : null,
+                'reviewed_by' => in_array($status, [ListingStatus::Approved, ListingStatus::Rejected], true)
+                    ? $reviewer?->id
+                    : null,
+            ])
+        );
     }
 
     /**

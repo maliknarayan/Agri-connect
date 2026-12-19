@@ -241,6 +241,80 @@ onMounted(fetchDashboard)
         </dl>
       </section>
 
+      <!-- Equipment moderation -->
+      <section class="surface-card p-5 sm:p-6" aria-labelledby="equipment-moderation-heading">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div class="flex items-start gap-3">
+            <span
+              class="grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ring-inset"
+              :class="
+                (stats.pending_equipment_listings ?? 0) > 0
+                  ? 'bg-harvest-50 text-harvest-700 ring-harvest-100'
+                  : 'bg-brand-50 text-brand-700 ring-brand-100'
+              "
+            >
+              <Tractor :size="21" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="equipment-moderation-heading" class="text-base font-bold text-ink">Equipment listing moderation</h2>
+              <p class="mt-0.5 text-sm text-muted">
+                <template v-if="(stats.pending_equipment_listings ?? 0) > 0">
+                  {{ stats.pending_equipment_listings }} listing{{ stats.pending_equipment_listings === 1 ? '' : 's' }}
+                  waiting for review before going live on the equipment rental catalog.
+                </template>
+                <template v-else>No equipment listings are waiting for review right now.</template>
+              </p>
+            </div>
+          </div>
+
+          <Button
+            v-if="(stats.pending_equipment_listings ?? 0) > 0"
+            as="router-link"
+            :to="{ name: 'admin-equipment', query: { status: 'pending' } }"
+          >
+            Review pending equipment
+            <ArrowRight :size="16" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else
+            as="router-link"
+            :to="{ name: 'admin-equipment', query: { status: 'pending' } }"
+            severity="secondary"
+            outlined
+          >
+            Open equipment moderation
+            <ArrowRight :size="16" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <dl class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="rounded-xl bg-harvest-50 px-3.5 py-3 ring-1 ring-inset ring-harvest-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-harvest-700">
+              <Hourglass :size="12" aria-hidden="true" /> Pending
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.pending_equipment_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-brand-50 px-3.5 py-3 ring-1 ring-inset ring-brand-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-brand-700">
+              <CircleCheck :size="12" aria-hidden="true" /> Approved
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.approved_equipment_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-red-50 px-3.5 py-3 ring-1 ring-inset ring-red-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-red-700">
+              <CircleX :size="12" aria-hidden="true" /> Rejected
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.rejected_equipment_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-cream px-3.5 py-3 ring-1 ring-inset ring-brand-100/70">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              <Tractor :size="12" aria-hidden="true" /> Total equipment
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.total_equipment_listings ?? 0 }}</dd>
+          </div>
+        </dl>
+      </section>
+
       <!-- Approvals + recent registrations -->
       <section class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <article class="surface-card flex flex-col p-5 sm:p-6">

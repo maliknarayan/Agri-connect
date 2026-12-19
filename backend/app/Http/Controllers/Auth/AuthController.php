@@ -22,9 +22,12 @@ class AuthController extends Controller
     public function register(RegisterRequest $request): JsonResponse
     {
         $result = $this->auth->register($request->validated());
-        $message = $request->validated('role') === 'farmer'
-            ? 'Farmer registration submitted. Your profile is pending admin verification.'
-            : 'Buyer account created successfully. Welcome to AgriConnect!';
+        $role = $request->validated('role');
+        $message = match ($role) {
+            'farmer' => 'Farmer registration submitted. Your profile is pending admin verification.',
+            'equipment_owner' => 'Equipment owner account created successfully. Add your equipment to start receiving rental requests.',
+            default => 'Buyer account created successfully. Welcome to AgriConnect!',
+        };
 
         return ApiResponse::success([
             'user' => new UserResource($result['user']),

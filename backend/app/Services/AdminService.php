@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ListingStatus;
 use App\Enums\VerificationStatus;
+use App\Models\EquipmentListing;
 use App\Models\FarmerProfile;
 use App\Models\ProduceListing;
 use App\Models\User;
@@ -56,6 +57,10 @@ class AdminService
                 'approved_produce_listings' => ProduceListing::query()->where('status', ListingStatus::Approved->value)->count(),
                 'rejected_produce_listings' => ProduceListing::query()->where('status', ListingStatus::Rejected->value)->count(),
                 'total_produce_listings' => ProduceListing::query()->count(),
+                'pending_equipment_listings' => EquipmentListing::query()->where('status', ListingStatus::Pending->value)->count(),
+                'approved_equipment_listings' => EquipmentListing::query()->where('status', ListingStatus::Approved->value)->count(),
+                'rejected_equipment_listings' => EquipmentListing::query()->where('status', ListingStatus::Rejected->value)->count(),
+                'total_equipment_listings' => EquipmentListing::query()->count(),
             ],
             'monthly_registrations' => $monthly,
             'recent_registrations' => $recentRegistrations,
@@ -335,6 +340,117 @@ class AdminService
                 $admin,
                 'admin.produce_rejected',
                 "Rejected produce listing \"{$listing->title}\" from {$farmerName}.",
+                $listing,
+                ['reason' => $reason]
+            );
+        });
+
+        return $listing->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, EquipmentListing>
+     */
+    public function equipmentListings(array $filters): LengthAwarePaginator
+    {
+        $status = (string) ($filters['status'] ?? ListingStatus::Pending->value);
+        $search = trim((string) ($filters['search'] ?? ''));
+        $categoryId = (int) ($filters['category_id'] ?? 0);
+
+        return EquipmentListing::query()
+            ->with([
+                'category',
+                'images',
+                'state',
+                'district',
+                'taluka',
+                'village',
+                'equipmentOwnerProfile.user',
+                'equipmentOwnerProfile.state',
+                'equipmentOwnerProfile.district',
+                'equipmentOwnerProfile.taluka',
+                'equipmentOwnerProfile.village',
+            ])
+            ->when(
+                in_array($status, array_column(ListingStatus::cases(), 'value'), true),
+                fn (Builder $query) => $query->where('status', $status)
+            )
+            ->when(
+                $categoryId > 0,
+                fn (Builder $query) => $query->where('equipment_category_id', $categoryId)
+            )
+            ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $inner) use ($search) {
+                $inner->where('title', 'like', "%{$search}%")
+                    ->orWhere('brand', 'like', "%{$search}%")
+                    ->orWhere('model', 'like', "%{$search}%")
+                    ->orWhereHas('category', fn (Builder $category) => $category
+                        ->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('equipmentOwnerProfile', fn (Builder $owner) => $owner
+                        ->where('business_name', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn (Builder $user) => $user
+                            ->where('name', 'like', "%{$search}%")
+                            ->orWhere('email', 'like', "%{$search}%")));
+            }))
+            ->latest()
+            ->orderByDesc('id')
+            ->paginate(min(max((int) ($filters['per_page'] ?? 12), 5), 50))
+            ->withQueryString();
+    }
+
+    public function approveEquipmentListing(User $admin, EquipmentListing $listing): EquipmentListing
+    {
+        if ($listing->status === ListingStatus::Approved) {
+            throw ValidationException::withMessages([
+                'status' => ['This equipment listing is already approved.'],
+            ]);
+        }
+
+        DB::transaction(function () use ($admin, $listing) {
+            $listing->update([
+                'status' => ListingStatus::Approved,
+                'rejection_reason' => null,
+                'approved_at' => now(),
+                'rejected_at' => null,
+                'reviewed_by' => $admin->id,
+            ]);
+
+            $ownerName = $listing->equipmentOwnerProfile()->with('user')->first()?->user?->name ?? 'an equipment owner';
+
+            $this->activityLog->log(
+                $admin,
+                'admin.equipment_approved',
+                "Approved equipment listing \"{$listing->title}\" from {$ownerName}.",
+                $listing
+            );
+        });
+
+        return $listing->fresh();
+    }
+
+    public function rejectEquipmentListing(User $admin, EquipmentListing $listing, string $reason): EquipmentListing
+    {
+        if ($listing->status === ListingStatus::Rejected) {
+            throw ValidationException::withMessages([
+                'status' => ['This equipment listing is already rejected.'],
+            ]);
+        }
+
+        DB::transaction(function () use ($admin, $listing, $reason) {
+            $listing->update([
+                'status' => ListingStatus::Rejected,
+                'rejection_reason' => $reason,
+                'approved_at' => null,
+                'rejected_at' => now(),
+                'reviewed_by' => $admin->id,
+            ]);
+
+            $ownerName = $listing->equipmentOwnerProfile()->with('user')->first()?->user?->name ?? 'an equipment owner';
+
+            $this->activityLog->log(
+                $admin,
+                'admin.equipment_rejected',
+                "Rejected equipment listing \"{$listing->title}\" from {$ownerName}.",
                 $listing,
                 ['reason' => $reason]
             );

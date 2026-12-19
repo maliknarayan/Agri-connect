@@ -104,6 +104,18 @@ export const ACTIVITY_ACTIONS = [
   { value: 'produce.deleted', label: 'Produce listing deleted' },
   { value: 'admin.produce_approved', label: 'Produce listing approved' },
   { value: 'admin.produce_rejected', label: 'Produce listing rejected' },
+  { value: 'equipment_owner.registered', label: 'Equipment owner registered' },
+  { value: 'equipment.created', label: 'Equipment listing created' },
+  { value: 'equipment.updated', label: 'Equipment listing updated' },
+  { value: 'equipment.resubmitted', label: 'Equipment listing resubmitted' },
+  { value: 'equipment.deleted', label: 'Equipment listing deleted' },
+  { value: 'rental.requested', label: 'Equipment rental requested' },
+  { value: 'rental.approved', label: 'Equipment rental approved' },
+  { value: 'rental.rejected', label: 'Equipment rental rejected' },
+  { value: 'rental.completed', label: 'Equipment rental completed' },
+  { value: 'rental.cancelled', label: 'Equipment rental cancelled' },
+  { value: 'admin.equipment_approved', label: 'Equipment listing approved' },
+  { value: 'admin.equipment_rejected', label: 'Equipment listing rejected' },
   { value: 'auth.password_reset', label: 'Password reset' },
 ]
 
@@ -132,3 +144,14 @@ export const LISTING_STATUSES = [
 
 export const MAX_PRODUCE_IMAGES = 5
 export const PRODUCE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+export const MAX_EQUIPMENT_IMAGES = 5
+export const EQUIPMENT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+export const EQUIPMENT_BOOKING_STATUSES = [
+  { value: 'requested', label: 'Awaiting response', badge: 'info' },
+  { value: 'approved', label: 'Approved', badge: 'approved' },
+  { value: 'rejected', label: 'Rejected', badge: 'rejected' },
+  { value: 'completed', label: 'Completed', badge: 'active' },
+  { value: 'cancelled', label: 'Cancelled', badge: 'neutral' },
+]
