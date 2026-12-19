@@ -8,15 +8,18 @@ import {
   Handshake,
   MapPin,
   ShieldCheck,
+  ShoppingBasket,
   Sprout,
   UserPlus,
 } from '@lucide/vue'
 import Button from 'primevue/button'
 import Skeleton from 'primevue/skeleton'
 import FarmerCard from '@/components/farmers/FarmerCard.vue'
+import ProduceCard from '@/components/produce/ProduceCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import { listFarmers } from '@/services/farmer.service'
+import { listProduce } from '@/services/produce.service'
 import { useAuthStore } from '@/stores/auth'
 import { getApiError } from '@/utils/errors'
 import { initials, locationSummary } from '@/utils/format'
@@ -27,6 +30,10 @@ const featured = ref([])
 const featuredMeta = ref(null)
 const loading = ref(true)
 const error = ref('')
+
+const produce = ref([])
+const produceLoading = ref(true)
+const produceError = ref('')
 
 const totalFarmers = computed(() => featuredMeta.value?.total ?? null)
 const spotlight = computed(() => featured.value[0] ?? null)
@@ -99,7 +106,24 @@ async function loadFeatured() {
   }
 }
 
-onMounted(loadFeatured)
+async function loadProduce() {
+  produceLoading.value = true
+  produceError.value = ''
+  try {
+    const { data } = await listProduce({ per_page: 3, page: 1 })
+    produce.value = data.data ?? []
+  } catch (requestError) {
+    produceError.value = getApiError(requestError, 'Unable to load fresh produce right now.').message
+    produce.value = []
+  } finally {
+    produceLoading.value = false
+  }
+}
+
+onMounted(() => {
+  loadFeatured()
+  loadProduce()
+})
 </script>
 
 <template>
@@ -137,8 +161,9 @@ onMounted(loadFeatured)
                 Open your dashboard
                 <ArrowRight :size="17" aria-hidden="true" />
               </Button>
-              <Button as="router-link" :to="{ name: 'farmers' }" severity="secondary" outlined size="large">
-                Browse verified farmers
+              <Button as="router-link" :to="{ name: 'marketplace' }" severity="secondary" outlined size="large">
+                <ShoppingBasket :size="17" aria-hidden="true" />
+                Explore fresh produce
               </Button>
             </template>
             <template v-else>
@@ -146,8 +171,9 @@ onMounted(loadFeatured)
                 <Sprout :size="17" aria-hidden="true" />
                 Join as a farmer
               </Button>
-              <Button as="router-link" :to="{ name: 'farmers' }" severity="secondary" outlined size="large">
-                Browse verified farmers
+              <Button as="router-link" :to="{ name: 'marketplace' }" severity="secondary" outlined size="large">
+                <ShoppingBasket :size="17" aria-hidden="true" />
+                Explore fresh produce
                 <ArrowRight :size="17" aria-hidden="true" />
               </Button>
             </template>
@@ -270,6 +296,65 @@ onMounted(loadFeatured)
           <h3 class="mt-4 text-base font-bold text-ink">{{ feature.title }}</h3>
           <p class="mt-2 text-sm leading-relaxed text-muted">{{ feature.text }}</p>
         </article>
+      </div>
+    </section>
+
+    <!-- Fresh produce marketplace -->
+    <section class="page-container border-t border-brand-100/70 py-14 sm:py-16" aria-labelledby="marketplace-heading">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div class="max-w-2xl">
+          <p class="eyebrow">
+            <ShoppingBasket :size="14" aria-hidden="true" />
+            Fresh produce marketplace
+          </p>
+          <h2 id="marketplace-heading" class="mt-3 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+            Today's harvest, listed by verified farmers
+          </h2>
+          <p class="mt-4 text-base leading-relaxed text-muted">
+            Browse admin-approved produce listings with transparent farm-gate prices, available stock and the
+            farms they come from — searchable by crop, category, district and unit.
+          </p>
+        </div>
+        <Button as="router-link" :to="{ name: 'marketplace' }" severity="secondary" outlined>
+          Browse the marketplace
+          <ArrowRight :size="16" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div class="mt-10">
+        <div v-if="produceLoading" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div v-for="n in 3" :key="n" class="surface-card overflow-hidden">
+            <Skeleton height="12rem" border-radius="0" />
+            <div class="space-y-3 p-5">
+              <Skeleton width="35%" height="0.75rem" />
+              <Skeleton width="75%" height="1.2rem" />
+              <Skeleton width="100%" height="0.85rem" />
+              <Skeleton width="55%" height="1.5rem" />
+              <Skeleton width="100%" height="3rem" class="mt-4" />
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="produceError" class="surface-card">
+          <ErrorState title="We couldn't load fresh produce" :message="produceError" @retry="loadProduce" />
+        </div>
+
+        <div v-else-if="produce.length === 0" class="surface-card">
+          <EmptyState
+            :icon="ShoppingBasket"
+            title="No produce listings yet"
+            description="Approved produce from verified farmers will appear here as soon as it is listed and reviewed."
+          >
+            <Button as="router-link" :to="{ name: 'register', query: { role: 'farmer' } }" severity="secondary" outlined>
+              <Sprout :size="16" aria-hidden="true" />
+              List your produce as a farmer
+            </Button>
+          </EmptyState>
+        </div>
+
+        <div v-else class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <ProduceCard v-for="listing in produce" :key="listing.id" :listing="listing" />
+        </div>
       </div>
     </section>
 

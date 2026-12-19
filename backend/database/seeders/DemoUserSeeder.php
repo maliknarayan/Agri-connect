@@ -6,8 +6,13 @@ use App\Enums\BuyerType;
 use App\Enums\FarmingType;
 use App\Enums\IrrigationType;
 use App\Enums\LandUnit;
+use App\Enums\ListingStatus;
+use App\Enums\ProduceUnit;
 use App\Enums\VerificationStatus;
 use App\Models\District;
+use App\Models\Farm;
+use App\Models\FarmerProfile;
+use App\Models\ProductCategory;
 use App\Models\Role;
 use App\Models\Taluka;
 use App\Models\User;
@@ -70,7 +75,7 @@ class DemoUserSeeder extends Seeder
             ->where('id', '!=', $primaryFarm->id)
             ->update(['is_primary' => false]);
 
-        $farmerProfile->farms()->updateOrCreate(
+        $orchard = $farmerProfile->farms()->updateOrCreate(
             ['farm_name' => 'Sahyadri Fruit Orchard'],
             [
                 'total_land_area' => 2.50,
@@ -84,6 +89,34 @@ class DemoUserSeeder extends Seeder
                 'is_primary' => false,
             ]
         );
+
+        // Demo produce listings: two approved (public), one waiting for review.
+        $this->seedListing($farmerProfile, $orchard, 'fruits', [
+            'title' => 'Organic Bananas',
+            'description' => 'Naturally ripened organic bananas grown at Sahyadri Fruit Orchard without chemical ripening agents.',
+            'unit' => ProduceUnit::Kg,
+            'price_per_unit' => 45,
+            'available_quantity' => 250,
+            'status' => ListingStatus::Approved,
+        ], $admin);
+
+        $this->seedListing($farmerProfile, $orchard, 'fruits', [
+            'title' => 'Alphonso Mangoes',
+            'description' => 'Hand-picked, fibreless Alphonso mangoes from our orchard, packed the same day they are harvested.',
+            'unit' => ProduceUnit::Dozen,
+            'price_per_unit' => 650,
+            'available_quantity' => 80,
+            'status' => ListingStatus::Approved,
+        ], $admin);
+
+        $this->seedListing($farmerProfile, $primaryFarm, 'dairy-farm', [
+            'title' => 'Fresh Cow Milk',
+            'description' => 'Pure cow milk from grass-fed cows, milked fresh every morning at Patil Organic Farm.',
+            'unit' => ProduceUnit::Litre,
+            'price_per_unit' => 55,
+            'available_quantity' => 120,
+            'status' => ListingStatus::Pending,
+        ], $admin);
 
         // Pending farmer, waiting for admin approval.
         $pendingFarmer = $this->upsertUser(
@@ -109,7 +142,7 @@ class DemoUserSeeder extends Seeder
             'verified_by' => null,
         ]);
 
-        $pendingProfile->farms()->updateOrCreate(
+        $jadhavFarm = $pendingProfile->farms()->updateOrCreate(
             ['farm_name' => 'Jadhav Natural Farm'],
             [
                 'total_land_area' => 3.00,
@@ -123,6 +156,15 @@ class DemoUserSeeder extends Seeder
                 'is_primary' => true,
             ]
         );
+
+        $this->seedListing($pendingProfile, $jadhavFarm, 'vegetables', [
+            'title' => 'Nashik Red Onions',
+            'description' => 'Firm, pungent red onions from Nashik, graded and packed in breathable mesh bags.',
+            'unit' => ProduceUnit::Kg,
+            'price_per_unit' => 28,
+            'available_quantity' => 500,
+            'status' => ListingStatus::Pending,
+        ], $admin);
 
         // Buyer.
         $buyer = $this->upsertUser(
@@ -149,6 +191,39 @@ class DemoUserSeeder extends Seeder
             env('DEMO_EQUIPMENT_PASSWORD', 'Equipment@12345')
         );
         $this->syncRole($owner, 'equipment_owner');
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function seedListing(
+        FarmerProfile $profile,
+        Farm $farm,
+        string $categorySlug,
+        array $attributes,
+        ?User $reviewer
+    ): void {
+        $category = ProductCategory::query()->where('slug', $categorySlug)->firstOrFail();
+        $status = $attributes['status'] instanceof ListingStatus
+            ? $attributes['status']
+            : ListingStatus::Pending;
+
+        $profile->produceListings()->updateOrCreate(
+            ['farm_id' => $farm->id, 'title' => $attributes['title']],
+            array_merge([
+                'product_category_id' => $category->id,
+                'description' => '',
+                'unit' => ProduceUnit::Kg,
+                'price_per_unit' => 0,
+                'available_quantity' => 0,
+            ], $attributes, [
+                'status' => $status,
+                'rejection_reason' => null,
+                'approved_at' => $status === ListingStatus::Approved ? now() : null,
+                'rejected_at' => null,
+                'reviewed_by' => $status === ListingStatus::Approved ? $reviewer?->id : null,
+            ])
+        );
     }
 
     private function upsertUser(string $name, string $email, string $mobile, string $password): User

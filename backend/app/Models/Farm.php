@@ -51,6 +51,14 @@ class Farm extends Model
     }
 
     /**
+     * @return HasMany<ProduceListing, $this>
+     */
+    public function produceListings(): HasMany
+    {
+        return $this->hasMany(ProduceListing::class);
+    }
+
+    /**
      * @return BelongsTo<State, $this>
      */
     public function state(): BelongsTo

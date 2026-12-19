@@ -8,6 +8,7 @@ import {
   MapPin,
   Search,
   Settings,
+  ShoppingBasket,
   Sprout,
   UserRound,
 } from '@lucide/vue'
@@ -79,7 +80,11 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap gap-2.5">
-          <Button as="router-link" :to="{ name: 'farmers' }" class="btn-on-dark">
+          <Button as="router-link" :to="{ name: 'marketplace' }" class="btn-on-dark">
+            <ShoppingBasket :size="16" aria-hidden="true" />
+            Browse fresh produce
+          </Button>
+          <Button as="router-link" :to="{ name: 'farmers' }" severity="secondary" outlined class="btn-on-dark-outline">
             <Search :size="16" aria-hidden="true" />
             Find verified farmers
           </Button>
@@ -196,7 +201,21 @@ onMounted(() => {
     </section>
 
     <!-- Quick links -->
-    <section class="grid gap-4 sm:grid-cols-3">
+    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <RouterLink
+        :to="{ name: 'marketplace' }"
+        class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"
+      >
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-harvest-50 text-harvest-700">
+          <ShoppingBasket :size="20" aria-hidden="true" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-ink group-hover:text-brand-700">Fresh produce marketplace</span>
+          <span class="mt-0.5 block text-xs text-muted">Browse approved produce with live prices and stock</span>
+        </span>
+        <ArrowRight :size="17" class="shrink-0 text-brand-600 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </RouterLink>
+
       <RouterLink
         :to="{ name: 'farmers' }"
         class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"

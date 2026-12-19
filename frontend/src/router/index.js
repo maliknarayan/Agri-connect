@@ -29,6 +29,18 @@ const routes = [
         meta: { title: 'Farmer profile' },
       },
       {
+        path: 'marketplace',
+        name: 'marketplace',
+        component: () => import('@/views/public/MarketplaceView.vue'),
+        meta: { title: 'Produce marketplace' },
+      },
+      {
+        path: 'marketplace/:id(\\d+)',
+        name: 'produce-detail',
+        component: () => import('@/views/public/ProduceDetailView.vue'),
+        meta: { title: 'Produce details' },
+      },
+      {
         path: 'forbidden',
         name: 'forbidden',
         component: () => import('@/views/public/ForbiddenView.vue'),
@@ -100,6 +112,12 @@ const routes = [
         name: 'farmer-farms',
         component: () => import('@/views/farmer/FarmerFarmsView.vue'),
         meta: { title: 'My farms' },
+      },
+      {
+        path: 'produce',
+        name: 'farmer-produce',
+        component: () => import('@/views/farmer/FarmerProduceView.vue'),
+        meta: { title: 'My produce listings' },
       },
       {
         path: 'profile',
@@ -175,6 +193,12 @@ const routes = [
         name: 'admin-farmers',
         component: () => import('@/views/admin/AdminFarmersView.vue'),
         meta: { title: 'Farmer approvals' },
+      },
+      {
+        path: 'produce',
+        name: 'admin-produce',
+        component: () => import('@/views/admin/AdminProduceView.vue'),
+        meta: { title: 'Produce moderation' },
       },
       {
         path: 'users',

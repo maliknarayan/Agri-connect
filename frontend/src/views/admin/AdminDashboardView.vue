@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Handshake,
   Hourglass,
+  ShoppingBasket,
   Sprout,
   Tractor,
   Users,
@@ -164,6 +165,80 @@ onMounted(fetchDashboard)
             <EmptyState v-else :icon="Users" title="No accounts yet" description="Role distribution appears once users register." />
           </div>
         </article>
+      </section>
+
+      <!-- Produce moderation -->
+      <section class="surface-card p-5 sm:p-6" aria-labelledby="produce-moderation-heading">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div class="flex items-start gap-3">
+            <span
+              class="grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ring-inset"
+              :class="
+                stats.pending_produce_listings > 0
+                  ? 'bg-harvest-50 text-harvest-700 ring-harvest-100'
+                  : 'bg-brand-50 text-brand-700 ring-brand-100'
+              "
+            >
+              <ShoppingBasket :size="21" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="produce-moderation-heading" class="text-base font-bold text-ink">Produce listing moderation</h2>
+              <p class="mt-0.5 text-sm text-muted">
+                <template v-if="stats.pending_produce_listings > 0">
+                  {{ stats.pending_produce_listings }} listing{{ stats.pending_produce_listings === 1 ? '' : 's' }}
+                  waiting for review before going live on the marketplace.
+                </template>
+                <template v-else>No produce listings are waiting for review right now.</template>
+              </p>
+            </div>
+          </div>
+
+          <Button
+            v-if="stats.pending_produce_listings > 0"
+            as="router-link"
+            :to="{ name: 'admin-produce', query: { status: 'pending' } }"
+          >
+            Review pending listings
+            <ArrowRight :size="16" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else
+            as="router-link"
+            :to="{ name: 'admin-produce', query: { status: 'pending' } }"
+            severity="secondary"
+            outlined
+          >
+            Open produce moderation
+            <ArrowRight :size="16" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <dl class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="rounded-xl bg-harvest-50 px-3.5 py-3 ring-1 ring-inset ring-harvest-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-harvest-700">
+              <Hourglass :size="12" aria-hidden="true" /> Pending
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.pending_produce_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-brand-50 px-3.5 py-3 ring-1 ring-inset ring-brand-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-brand-700">
+              <CircleCheck :size="12" aria-hidden="true" /> Approved
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.approved_produce_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-red-50 px-3.5 py-3 ring-1 ring-inset ring-red-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-red-700">
+              <CircleX :size="12" aria-hidden="true" /> Rejected
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.rejected_produce_listings ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-cream px-3.5 py-3 ring-1 ring-inset ring-brand-100/70">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              <ShoppingBasket :size="12" aria-hidden="true" /> Total listings
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.total_produce_listings ?? 0 }}</dd>
+          </div>
+        </dl>
       </section>
 
       <!-- Approvals + recent registrations -->

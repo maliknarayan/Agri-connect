@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\ListingStatus;
 use App\Enums\VerificationStatus;
 use App\Models\FarmerProfile;
+use App\Models\ProduceListing;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,6 +52,10 @@ class AdminService
                 'active_users' => User::query()->where('is_active', true)->count(),
                 'inactive_users' => User::query()->where('is_active', false)->count(),
                 'total_farms' => DB::table('farms')->count(),
+                'pending_produce_listings' => ProduceListing::query()->where('status', ListingStatus::Pending->value)->count(),
+                'approved_produce_listings' => ProduceListing::query()->where('status', ListingStatus::Approved->value)->count(),
+                'rejected_produce_listings' => ProduceListing::query()->where('status', ListingStatus::Rejected->value)->count(),
+                'total_produce_listings' => ProduceListing::query()->count(),
             ],
             'monthly_registrations' => $monthly,
             'recent_registrations' => $recentRegistrations,
@@ -226,5 +232,114 @@ class AdminService
         });
 
         return $profile->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, ProduceListing>
+     */
+    public function produceListings(array $filters): LengthAwarePaginator
+    {
+        $status = (string) ($filters['status'] ?? ListingStatus::Pending->value);
+        $search = trim((string) ($filters['search'] ?? ''));
+        $categoryId = (int) ($filters['category_id'] ?? 0);
+
+        return ProduceListing::query()
+            ->with([
+                'category',
+                'images',
+                'farm.state',
+                'farm.district',
+                'farm.taluka',
+                'farm.village',
+                'farmerProfile.user',
+                'farmerProfile.state',
+                'farmerProfile.district',
+                'farmerProfile.taluka',
+                'farmerProfile.village',
+            ])
+            ->when(
+                in_array($status, array_column(ListingStatus::cases(), 'value'), true),
+                fn (Builder $query) => $query->where('status', $status)
+            )
+            ->when(
+                $categoryId > 0,
+                fn (Builder $query) => $query->where('product_category_id', $categoryId)
+            )
+            ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $inner) use ($search) {
+                $inner->where('title', 'like', "%{$search}%")
+                    ->orWhereHas('category', fn (Builder $category) => $category
+                        ->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('farm', fn (Builder $farm) => $farm
+                        ->where('farm_name', 'like', "%{$search}%"))
+                    ->orWhereHas('farmerProfile.user', fn (Builder $user) => $user
+                        ->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%"));
+            }))
+            ->latest()
+            ->orderByDesc('id')
+            ->paginate(min(max((int) ($filters['per_page'] ?? 12), 5), 50))
+            ->withQueryString();
+    }
+
+    public function approveProduceListing(User $admin, ProduceListing $listing): ProduceListing
+    {
+        if ($listing->status === ListingStatus::Approved) {
+            throw ValidationException::withMessages([
+                'status' => ['This produce listing is already approved.'],
+            ]);
+        }
+
+        DB::transaction(function () use ($admin, $listing) {
+            $listing->update([
+                'status' => ListingStatus::Approved,
+                'rejection_reason' => null,
+                'approved_at' => now(),
+                'rejected_at' => null,
+                'reviewed_by' => $admin->id,
+            ]);
+
+            $farmerName = $listing->farmerProfile()->with('user')->first()?->user?->name ?? 'a farmer';
+
+            $this->activityLog->log(
+                $admin,
+                'admin.produce_approved',
+                "Approved produce listing \"{$listing->title}\" from {$farmerName}.",
+                $listing
+            );
+        });
+
+        return $listing->fresh();
+    }
+
+    public function rejectProduceListing(User $admin, ProduceListing $listing, string $reason): ProduceListing
+    {
+        if ($listing->status === ListingStatus::Rejected) {
+            throw ValidationException::withMessages([
+                'status' => ['This produce listing is already rejected.'],
+            ]);
+        }
+
+        DB::transaction(function () use ($admin, $listing, $reason) {
+            $listing->update([
+                'status' => ListingStatus::Rejected,
+                'rejection_reason' => $reason,
+                'approved_at' => null,
+                'rejected_at' => now(),
+                'reviewed_by' => $admin->id,
+            ]);
+
+            $farmerName = $listing->farmerProfile()->with('user')->first()?->user?->name ?? 'a farmer';
+
+            $this->activityLog->log(
+                $admin,
+                'admin.produce_rejected',
+                "Rejected produce listing \"{$listing->title}\" from {$farmerName}.",
+                $listing,
+                ['reason' => $reason]
+            );
+        });
+
+        return $listing->fresh();
     }
 }

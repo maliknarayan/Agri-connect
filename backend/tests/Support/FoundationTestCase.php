@@ -5,13 +5,20 @@ namespace Tests\Support;
 use App\Enums\FarmingType;
 use App\Enums\IrrigationType;
 use App\Enums\LandUnit;
+use App\Enums\ListingStatus;
+use App\Enums\ProduceUnit;
 use App\Enums\VerificationStatus;
 use App\Models\District;
+use App\Models\Farm;
+use App\Models\FarmerProfile;
+use App\Models\ProductCategory;
+use App\Models\ProduceListing;
 use App\Models\Role;
 use App\Models\Taluka;
 use App\Models\User;
 use App\Models\Village;
 use Database\Seeders\LocationSeeder;
+use Database\Seeders\ProductCategorySeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -30,7 +37,7 @@ abstract class FoundationTestCase extends TestCase
     {
         parent::setUp();
 
-        $this->seed([RolePermissionSeeder::class, LocationSeeder::class]);
+        $this->seed([RolePermissionSeeder::class, LocationSeeder::class, ProductCategorySeeder::class]);
 
         $this->pune = $this->location('Pune', 'Haveli');
         $this->nashik = $this->location('Nashik', 'Dindori');
@@ -78,6 +85,11 @@ abstract class FoundationTestCase extends TestCase
      */
     protected function authHeaders(User $user): array
     {
+        // Sanctum's request guard caches the resolved user for the lifetime of
+        // the application instance, which persists between requests in a single
+        // PHPUnit test. Forget guards so multi-user tests authenticate correctly.
+        $this->app['auth']->forgetGuards();
+
         return ['Authorization' => 'Bearer '.$this->tokenFor($user)];
     }
 
@@ -121,6 +133,31 @@ abstract class FoundationTestCase extends TestCase
         }
 
         return $user->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    protected function createProduceListing(
+        FarmerProfile $profile,
+        ?Farm $farm = null,
+        array $attributes = []
+    ): ProduceListing {
+        $farm ??= $profile->farms()->firstOrFail();
+        $category = ProductCategory::query()->where('slug', 'vegetables')->firstOrFail();
+
+        return ProduceListing::query()->create(array_merge([
+            'farmer_profile_id' => $profile->id,
+            'farm_id' => $farm->id,
+            'product_category_id' => $category->id,
+            'title' => 'Fresh Tomatoes',
+            'description' => 'Hand-picked fresh tomatoes from our farm.',
+            'unit' => ProduceUnit::Kg,
+            'price_per_unit' => 40,
+            'available_quantity' => 100,
+            'status' => ListingStatus::Approved,
+            'approved_at' => now(),
+        ], $attributes));
     }
 
     /**

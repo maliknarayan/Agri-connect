@@ -1,12 +1,30 @@
 # AgriConnect
 
-AgriConnect is an agriculture marketplace and farmer community platform. This repository contains the **Phase 1 (Foundation)** module: a Laravel REST API in `backend/` and a Vue 3 single-page application in `frontend/`, with full API documentation in [`docs/API.md`](docs/API.md).
+AgriConnect is an agriculture marketplace and farmer community platform. This repository contains the **Phase 1 (Foundation)** module and the **Phase 2 (Produce Marketplace Core)** module: a Laravel REST API in `backend/` and a Vue 3 single-page application in `frontend/`, with full API documentation in [`docs/API.md`](docs/API.md).
 
-Marketplace, produce listing/ordering, equipment rental and community features are **not** part of this phase. The equipment owner workspace is a real authenticated landing page that clearly states those tools are coming in a later phase; account settings work for that role.
+Phase 2 delivers farmer produce listings, the public produce catalog/detail pages and admin produce moderation. **Not** part of Phase 2: cart, orders, payments, equipment rental, community, messaging and notifications. The equipment owner workspace remains a real authenticated landing page stating those tools come in a later phase; account settings work for that role.
 
 ---
 
-## Phase 1 scope
+## Phase 2 scope — Produce marketplace core
+
+| Area | Delivered |
+| --- | --- |
+| Categories | Master `product_categories` table seeded by `ProductCategorySeeder` with 8 active categories (`Vegetables`, `Fruits`, `Grains & Cereals`, `Pulses & Legumes`, `Spices & Condiments`, `Flowers & Plants`, `Dairy & Farm Products`, `Other Produce`), ordered by `sort_order`; `GET /api/categories` returns active categories with a `listings_count` that counts only publicly visible listings |
+| Produce listings | Farmer-owned listings linked to one of the farmer's farms and a category: title (120), description, unit (`kg`, `quintal`, `tonne`, `dozen`, `piece`, `bunch`, `litre`, `bag`), price per unit, available quantity, status and up to 5 images (JPG/JPEG/PNG/WebP, 4 MB each) stored under `produce/{listingId}` |
+| Status lifecycle | New listings are `pending`. Editing a pending listing keeps it pending; editing an approved listing keeps it approved; editing a rejected listing resubmits it to `pending` and clears the rejection reason/review timestamps. Admins can approve pending or rejected listings and reject pending or approved listings (takedown) with a required reason (5–500 characters); approved listings stay live when edited unless stock reaches zero |
+| Farmer produce workspace | `/farmer/produce`: list own listings, create, edit and delete; choose farm/category/unit, price and stock; manage existing/new photos (removal + additions, max 5 total); rejected feedback banner and resubmit flow; warns and links to farms when the farmer has no farm yet; deleting a listing deletes its image files, deleting a farm removes its listings and their image files |
+| Public marketplace | `/marketplace`: search (title, description, category name or farm name), category, state → district and unit filters, sort (`newest`, `price_asc`, `price_desc`), pagination (default 9, clamped 3–24) and query-string sync; `/marketplace/:id` gallery and full listing detail. Public visibility = status `approved` **and** stock > 0 **and** approved farmer profile **and** active category; non-visible or unknown listings return `404`; `rejection_reason`/`rejected_at` are never exposed publicly |
+| Admin produce moderation | `/admin/produce`: pending/approved/rejected tabs, search and category filter, pagination, approve/reject actions with confirmation and required rejection reason. Approving a listing from an unverified farmer or with zero stock succeeds but warns that it remains hidden; approved/hidden listings are flagged for oversight. Dashboard adds pending/approved/rejected/total produce counters |
+| RBAC additions | `produce.manage` (farmer role) and `produce.review` (super admin; `super_admin` bypasses all checks). Farmer role now syncs `farms.manage` + `produce.manage` |
+| Audit trail additions | `produce.created`, `produce.updated`, `produce.resubmitted`, `produce.deleted`, `admin.produce_approved`, `admin.produce_rejected` (with `reason` property) |
+| Frontend | 24 views total (4 new: public marketplace, produce detail, farmer produce management, admin produce moderation); home page marketplace preview, dashboard quick links and sidebar entries; new `produce.service.js`; loading, empty and error states throughout |
+| Demo data | 4 seeded produce listings — 2 approved (Organic Bananas, Alphonso Mangoes) and 2 pending (Fresh Cow Milk, Nashik Red Onions) |
+| Documentation | This README and [`docs/API.md`](docs/API.md) updated for every Phase 2 endpoint, resource and rule |
+
+---
+
+## Phase 1 scope — Foundation
 
 | Area | Delivered |
 | --- | --- |
@@ -21,7 +39,7 @@ Marketplace, produce listing/ordering, equipment rental and community features a
 | Profiles & account | Farmer profile (farming type, crops, location), buyer profile (buyer type, location), account details (name, mobile, avatar upload/removal), password change (signs out other sessions) |
 | Admin insight | Dashboard stats, 6-month registration chart data, recent registrations, Chart.js charts in the UI |
 | Audit trail | Activity logs for registration, admin logins, password reset, approvals/rejections, account status changes and farm changes; filterable admin log view |
-| Frontend | 20 views: public marketing/directory pages, auth flows, admin, farmer, buyer and equipment-owner workspaces, shared account settings; loading/empty/error states, responsive layouts, PrimeVue + Tailwind v4 design system |
+| Frontend | 20 Phase 1 views: public marketing/directory pages, auth flows, admin, farmer, buyer and equipment-owner workspaces, shared account settings; loading/empty/error states, responsive layouts, PrimeVue + Tailwind v4 design system |
 | Documentation | This README and the endpoint/payload reference in [`docs/API.md`](docs/API.md) |
 
 ---
@@ -40,10 +58,10 @@ agri-connect/
 │  ├─ app/                  Controllers, services, requests, resources, middleware, models, enums
 │  ├─ database/
 │  │  ├─ data/maharashtra_locations.csv
-│  │  ├─ migrations/        RBAC, locations, profiles, farms/images, activity logs
-│  │  └─ seeders/           DatabaseSeeder (roles/permissions → locations → admin → demo users)
+│  │  ├─ migrations/        RBAC, locations, profiles, farms/images, activity logs, product categories, produce listings/images
+│  │  └─ seeders/           DatabaseSeeder (roles/permissions → locations → product categories → admin → demo users/listings)
 │  ├─ routes/api.php        Complete API route map
-│  └─ tests/                PHPUnit feature/unit tests (78 tests)
+│  └─ tests/                PHPUnit feature/unit tests (102 tests)
 ├─ frontend/                Vue 3 SPA
 │  └─ src/{views,components,layouts,router,services,stores,utils}
 ├─ docs/API.md              API reference: envelopes, errors, payloads, permissions, examples
@@ -123,7 +141,7 @@ Then create the schema and seed it:
 php artisan migrate --seed
 ```
 
-Seeding the full location dataset takes roughly 15–20 seconds and creates 1 state, 36 districts, 358 talukas and 44,810 villages. See [Seeding controls](#seeding-and-environment-controls) if you want a faster or smaller seed.
+Seeding the full location dataset takes roughly 15–20 seconds and creates 1 state, 36 districts, 358 talukas and 44,810 villages. The same seed also creates 8 product categories, the sample accounts and 4 demo produce listings. See [Seeding controls](#seeding-and-environment-controls) if you want a faster or smaller seed.
 
 `php artisan storage:link` creates a junction from `backend/public/storage` to `backend/storage/app/public`; uploaded farm images and avatars are served from `{APP_URL}/storage/...`, so `APP_URL` must be the URL your browser uses to reach the API.
 
@@ -183,10 +201,21 @@ Vite writes the production bundle to `frontend/dist/` (git-ignored). The fronten
 | Role | Name | Email | Mobile | Password | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `super_admin` | AgriConnect Admin | `admin@agriconnect.test` | `9876543210` | `Admin@12345` | Can access `/admin` |
-| `farmer` (approved) | Ramesh Patil | `farmer@agriconnect.test` | `9876500001` | `Farmer@12345` | Organic; Pune → Haveli; two farms: **Patil Organic Farm** (primary, 5.50 acre, drip) and **Sahyadri Fruit Orchard** (2.50 acre, sprinkler); crops Banana, Mango, Tomato, Milk |
-| `farmer` (pending) | Sunita Jadhav | `farmer.pending@agriconnect.test` | `9876500002` | `Farmer@12345` | Natural; Nashik → Dindori; one farm **Jadhav Natural Farm** (3.00 acre, drip); crops Grapes, Onion, Tomato |
+| `farmer` (approved) | Ramesh Patil | `farmer@agriconnect.test` | `9876500001` | `Farmer@12345` | Organic; Pune → Haveli; two farms: **Patil Organic Farm** (primary, 5.50 acre, drip) and **Sahyadri Fruit Orchard** (2.50 acre, sprinkler); crops Banana, Mango, Tomato, Milk; produce listings: Organic Bananas (approved), Alphonso Mangoes (approved), Fresh Cow Milk (pending) |
+| `farmer` (pending) | Sunita Jadhav | `farmer.pending@agriconnect.test` | `9876500002` | `Farmer@12345` | Natural; Nashik → Dindori; one farm **Jadhav Natural Farm** (3.00 acre, drip); crops Grapes, Onion, Tomato; produce listing: Nashik Red Onions (pending; approval stays hidden until the farmer is verified) |
 | `buyer` | Priya Sharma | `buyer@agriconnect.test` | `9876500003` | `Buyer@12345` | Household buyer; Pune → Haveli |
 | `equipment_owner` | Mahesh Shinde | `equipment@agriconnect.test` | `9876500004` | `Equipment@12345` | Sees the equipment-owner placeholder workspace and working account settings |
+
+Seeded demo produce listings (`DemoUserSeeder`):
+
+| Listing | Category | Farm | Unit | Price | Stock | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Organic Bananas | Fruits | Sahyadri Fruit Orchard (Ramesh) | kg | ₹45.00 | 250 | approved (public) |
+| Alphonso Mangoes | Fruits | Sahyadri Fruit Orchard (Ramesh) | dozen | ₹650.00 | 80 | approved (public) |
+| Fresh Cow Milk | Dairy & Farm Products | Patil Organic Farm (Ramesh) | litre | ₹55.00 | 120 | pending |
+| Nashik Red Onions | Vegetables | Jadhav Natural Farm (Sunita) | kg | ₹28.00 | 500 | pending |
+
+Seeded demo produce listings carry no images; farmers upload photos from the My produce workspace.
 
 You can sign in with either the email address or the 10-digit mobile number. The demo seeder assigns each farmer the first village alphabetically in their taluka (Agalambe in Haveli for Ramesh, Ahiwantwadi in Dindori for Sunita) so that the State → District → Taluka → Village hierarchy is valid. If you seed only a subset of districts, keep both `Pune` and `Nashik`.
 
@@ -247,7 +276,8 @@ Tests always use `LOCATION_SEED_DISTRICTS=Pune,Nashik` and `LOCATION_SEED_VILLAG
 - **CORS:** restricted to `FRONTEND_URL`, no credentialed cross-site requests, allowed headers `Accept, Authorization, Content-Type, X-Requested-With`.
 - **Rate limits:** 90 requests/minute per user (or IP) for `/api/*`; 12 requests/minute per IP for register, login, forgot-password and reset-password. Exceeded limits return the JSON `429` envelope; run `php artisan cache:clear` locally to reset counters.
 - **Public directory:** only approved farmers are visible, and their profile intentionally exposes name, email, mobile, address, location and farms so buyers can make contact. Pending/rejected profiles return `404` publicly, and `rejection_reason` is visible only to the farmer themself and super admins.
-- **Uploads:** avatars ≤ 2 MB, farm images ≤ 4 MB each and ≤ 5 per farm (JPG, JPEG, PNG, WebP). Replaced/removed files are deleted from disk. `APP_URL` must be correct or generated file URLs will point to the wrong host.
+- **Uploads:** avatars ≤ 2 MB, farm images ≤ 4 MB each and ≤ 5 per farm, produce listing images ≤ 4 MB each and ≤ 5 per listing (JPG, JPEG, PNG, WebP). Replaced/removed files are deleted from disk. Deleting a farm deletes its images and its produce listings (with their image files); deleting a listing deletes its image files. `APP_URL` must be correct or generated file URLs will point to the wrong host.
+- **Marketplace visibility:** a produce listing is public only when its status is `approved`, `available_quantity > 0`, its farmer profile is `approved` and its category is active. Non-visible listings return `404` on public endpoints. `rejection_reason` and `rejected_at` are included only for the owning farmer or a `super_admin`.
 
 ---
 
@@ -255,12 +285,12 @@ Tests always use `LOCATION_SEED_DISTRICTS=Pune,Nashik` and `LOCATION_SEED_VILLAG
 
 | Area | Routes | Access |
 | --- | --- | --- |
-| Public | `/`, `/farmers`, `/farmers/:id` (profile ID), `/forbidden`, catch-all `NotFound` | Everyone |
+| Public | `/`, `/farmers`, `/farmers/:id` (profile ID), `/marketplace`, `/marketplace/:id` (produce listing ID), `/forbidden`, catch-all `NotFound` | Everyone |
 | Auth | `/login`, `/register`, `/forgot-password`, `/reset-password` | Guests only; signed-in users are redirected to their dashboard |
-| Farmer | `/farmer`, `/farmer/farms`, `/farmer/profile`, `/farmer/account` | Role `farmer` |
+| Farmer | `/farmer`, `/farmer/farms`, `/farmer/produce`, `/farmer/profile`, `/farmer/account` | Role `farmer` |
 | Buyer | `/buyer`, `/buyer/profile`, `/buyer/account` | Role `buyer` |
 | Equipment owner | `/equipment-owner` (coming-soon workspace with account details), `/equipment-owner/account` | Role `equipment_owner` |
-| Super admin | `/admin`, `/admin/farmers`, `/admin/users`, `/admin/activity-logs`, `/admin/account` | Role `super_admin` |
+| Super admin | `/admin`, `/admin/farmers`, `/admin/produce`, `/admin/users`, `/admin/activity-logs`, `/admin/account` | Role `super_admin` |
 
 Route guard behaviour (`frontend/src/router/index.js`):
 
@@ -272,8 +302,9 @@ Route guard behaviour (`frontend/src/router/index.js`):
 Other frontend notes:
 
 - Every view displays loading, empty and error states for API-driven content; forms surface server validation errors inline.
-- `src/services/` contains one module per API domain (`auth`, `profile`, `farm`, `farmer`, `location`, `admin`) over a shared Axios instance in `src/services/api.js`.
+- `src/services/` contains one module per API domain (`auth`, `profile`, `farm`, `farmer`, `location`, `produce`, `admin`) over a shared Axios instance in `src/services/api.js`.
 - Pinia stores: `auth` (session, roles, dashboard path) and `location` (cached, de-duplicated cascading State → District → Taluka → Village lookups).
+- Phase 2 views: `views/public/MarketplaceView.vue`, `views/public/ProduceDetailView.vue`, `views/farmer/FarmerProduceView.vue`, `views/admin/AdminProduceView.vue`; reusable cards in `components/produce/` (`ProduceCard`, `ManageProduceCard`). The public marketplace keeps filters and page in the URL query string, and the admin moderation view does the same for tab/search/category/page.
 - Timestamps from the API are ISO-8601 with offset; UI formatting uses `src/utils/format.js`.
 
 ---
@@ -290,8 +321,9 @@ php artisan test
 ```
 
 - Uses the `testing` environment from `phpunit.xml` (`agriconnect_testing`, array cache/session, array mail, location seeding limited to Pune and Nashik with 2 villages per taluka).
-- **Last run (2026-12-18): 78 tests passed, 572 assertions.**
-- Covers registration validation and transactional profile/first-farm creation, login and inactive-account handling, role and permission middleware, locations, public directory visibility, farms CRUD and image rules, primary-farm behaviour, account and profile updates, password change, password reset and token revocation, admin approvals/rejections, user status changes with token revocation, dashboard stats, activity-log filtering, and `super_admin` bypass.
+- **Last run (2026-12-18, after Phase 2): 102 tests passed, 899 assertions (full `composer test`, ~202 seconds).**
+- Phase 1 coverage: registration validation and transactional profile/first-farm creation, login and inactive-account handling, role and permission middleware, locations, public directory visibility, farms CRUD and image rules, primary-farm behaviour, account and profile updates, password change, password reset and token revocation, admin approvals/rejections, user status changes with token revocation, dashboard stats, activity-log filtering, and `super_admin` bypass.
+- Phase 2 coverage: `ProduceCatalogTest` (category list/counts, public listing visibility and filters/search/sort/pagination, detail 404s and hidden review fields), `FarmerProduceTest` (ownership, validation, status lifecycle/resubmission, image upload/removal/5-image limit/file cleanup, delete), and `Admin/AdminProduceModerationTest` (moderation tabs/search/category/per_page, approve/reject validation, hidden approved listings, audit logs, dashboard counters).
 - `composer test` runs `php artisan config:clear` and then `php artisan test` as well.
 - Ensure the test suite does not point at your development database: `phpunit.xml` fixes `DB_DATABASE=agriconnect_testing`.
 
@@ -302,16 +334,23 @@ cd frontend
 npm run build
 ```
 
-- Verified passing (exit code 0, Vite production bundle in `frontend/dist/`, ~2 seconds). Vite prints its non-blocking "some chunks are larger than 500 kB" advisory (the main entry bundle is about 734 kB minified, 181 kB gzipped); the build still succeeds, and code-splitting can be tuned later. There is no separate frontend unit-test suite in this phase; UI behaviour was verified by browser smoke tests below.
+- Verified passing (exit code 0, Vite production bundle in `frontend/dist/`, ~1.8 seconds). Vite prints its non-blocking "some chunks are larger than 500 kB" advisory (the main entry bundle is about 738 kB minified, 181 kB gzipped); the build still succeeds, and code-splitting can be tuned later. There is no separate frontend unit-test suite in this phase; UI behaviour was verified by browser smoke tests below.
 
 ### Live smoke checks performed on 2026-12-18
 
-Both harnesses were throwaway scripts kept outside the repository (not part of the app or test suite), run against `php artisan serve` on `127.0.0.1:8000` with the seeded dev database and Vite dev server on `localhost:5173`.
+The smoke harnesses were throwaway scripts kept outside the repository (not part of the app or test suite), run against `php artisan serve` on `127.0.0.1:8000` with the seeded dev database and Vite dev server on `localhost:5173`.
+
+**Phase 1 (run before Phase 2 changes):**
 
 1. **API smoke: 95/95 checks passed.** Covered location endpoints and hierarchy validation, public directory and detail, logins and wrong-password `422`, active-account rules, CORS preflight for allowed and disallowed origins, RBAC `403`s, farmer and buyer registration (`201`, pending farmer profile with auto-primary farm, buyer profile only), duplicate/hierarchy/role `422`s, farm CRUD with image upload/serving/limit/cleanup, primary promotion/demotion, last-farm `422`, account details and avatar upload/removal, farmer/buyer profile updates, password change, admin pending list/approve/reject/re-approve `422` and public visibility, dashboard stats/6-month series/recent registrations, roles list, user filters, deactivation → `401` on old token → login `403` → reactivation → login, self-deactivation `422`, activity-log filtering/search, forgot/reset password via the logged link plus invalid-token `422` and token revocation, and logout.
 2. **Headless Chrome UI smoke (CDP): 50/50 checks passed.** Covered public home/hero, featured farmers, farmer card → detail, unknown-farmer error state, catch-all `NotFound`, guest-route redirect to `/login?redirect=...`, empty form and wrong-credential errors, admin login/dashboard stats/Chart.js canvases/recent registrations/approval/deactivation/re-activation/activity log/account prefill/sign-out, farmer dashboard/farm add-edit-delete/profile/account/role-guard-to-forbidden/sign-out, buyer dashboard/profile/account/role guard/sign-out, equipment-owner placeholder/account/sign-out, and UI registration for a farmer (validation error, cascading selects, crops chips, declaration, pending dashboard with first farm, admin approval, appearance in public directory and detail) and a buyer (dashboard with buyer type). **No console or page errors**; the only two non-2xx network responses were the intentional wrong-password `422` and unknown-farmer `404`.
 
-After the smoke runs, the development database was reset with `php artisan migrate:fresh --seed` and uploaded test files, smoke tokens, logs and temporary browser profiles were removed. The dev database was left at the clean seeded baseline: 5 users, 2 farmer profiles (1 pending), 1 buyer profile, 3 farms, 0 farm images, 0 activity logs, 0 tokens; locations 1 / 36 / 358 / 44,810.
+**Phase 2 (run after all Phase 2 backend and frontend changes):**
+
+3. **Produce API smoke: 101/101 checks passed.** Covered public categories (active only, visible-listing counts), marketplace catalog filters/search/sort/pagination, public detail and 404s for pending/unknown listings, `401`/`403` RBAC on farmer and admin produce routes, farmer listing CRUD with validation, ownership checks, multipart image upload/removal/limit/cleanup, status lifecycle and resubmission, admin list filters/pagination, approve/reject lifecycle and rejection validation, hidden approvals for unverified farmers and zero-stock listings, dashboard produce counters, audit actions, listing delete and farm-delete cascade file cleanup, and logout.
+4. **Produce headless Chrome UI smoke (CDP): 84/84 checks passed.** Covered the home fresh-produce section and marketplace CTA, `/marketplace` count/search/category/district/unit/sort filters with URL sync and empty states, `/marketplace/:id` gallery fallback, price, stock, farmer/farm details and profile link, friendly 404s for pending/unknown listings, 390px mobile overflow checks on marketplace and detail, guest redirects from `/farmer/produce` and `/admin/produce`, farmer dashboard shortcuts and `/farmer/produce` (create with inline server validation, edit, delete confirmation, rejection reason + resubmit flow), admin dashboard produce counters and CTA, `/admin/produce` default pending tab, search/category filters, approve (verified live and unverified-farmer hidden warning), approved-tab live/hidden flags, reject with inline reason validation, rejected-tab reason display, public visibility of rejection, resubmitted listing returning to the pending queue, and buyer dashboard/header marketplace links and sign-out. **No console or page errors**; the only four non-2xx network responses were the intentional empty-listing `422` and three `404`s for hidden/unknown produce details.
+
+After the final Phase 2 smoke run, the development database was reset with `php artisan migrate:fresh --seed` and uploaded test files, smoke tokens, logs and temporary browser profiles were removed. The dev database was left at the clean seeded baseline: 5 users, 2 farmer profiles (1 pending), 1 buyer profile, 3 farms, 8 product categories, 4 produce listings (2 approved, 2 pending), 0 farm images, 0 listing images, 0 activity logs, 0 tokens; locations 1 / 36 / 358 / 44,810.
 
 ### Resetting your local database
 
@@ -319,7 +358,7 @@ After the smoke runs, the development database was reset with `php artisan migra
 cd backend
 php artisan migrate:fresh --seed
 php artisan cache:clear
-Remove-Item -Recurse -Force storage\app\public\farms, storage\app\public\avatars -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force storage\app\public\produce, storage\app\public\farms, storage\app\public\avatars -ErrorAction SilentlyContinue
 ```
 
 `migrate:fresh` drops and rebuilds all tables; the last line clears uploaded files that would otherwise be orphaned in `storage/app/public`. Do not run this against data you want to keep.
@@ -329,12 +368,12 @@ Remove-Item -Recurse -Force storage\app\public\farms, storage\app\public\avatars
 ## Known notes and deferred items
 
 - **`Local-wamper`** is a Phase 1 shell and was not modified — see [Runtime note](#runtime-note-local-wamper).
-- **`laravel/boost`:** `backend/AGENTS.md` (Laravel scaffold guidance) asks for `composer require laravel/boost --dev` and `php artisan boost:install`. That was intentionally skipped for this phase pending request; run those two commands later if you want Boost's MCP tools and generated guidelines.
-- **Equipment owner module:** deferred to Phase 4; only the role, seeded account, placeholder workspace and account settings exist today.
-- **Other future modules:** produce listings, cart/orders, payments, equipment rental bookings, messaging/community and notifications are not implemented. Permissions `locations.manage` and `settings.manage` exist in the RBAC seed for future admin tools but no Phase 1 endpoint uses them.
+- **`laravel/boost`:** `backend/AGENTS.md` (Laravel scaffold guidance) asks for `composer require laravel/boost --dev` and `php artisan boost:install`. That has been intentionally skipped so far pending request; run those two commands later if you want Boost's MCP tools and generated guidelines.
+- **Equipment owner module:** deferred to a later phase; only the role, seeded account, placeholder workspace and account settings exist today.
+- **Future modules:** cart/orders, payments, equipment rental bookings, messaging/community and notifications are not implemented. Produce listings, categories, the public marketplace and admin produce moderation are implemented in Phase 2 (see above). Permissions `locations.manage` and `settings.manage` exist in the RBAC seed for future admin tools but no endpoint uses them yet.
 - **Email:** local development logs reset links instead of sending mail; configure SMTP (and a queue worker if you queue mail) for real delivery.
 - **Role management:** multi-role support exists in the schema and guards (`UserResource.roles`, role priority), but there is no API/UI for assigning additional roles to an existing user yet.
-- **Contract detail:** multipart updates use `POST` + `_method=PUT`; both account update and farm update follow this pattern. See [`docs/API.md`](docs/API.md) for every payload, response field, error message and limit.
+- **Contract detail:** multipart updates use `POST` + `_method=PUT`; account, farm and produce listing updates follow this pattern. See [`docs/API.md`](docs/API.md) for every payload, response field, error message and limit.
 
 ---
 

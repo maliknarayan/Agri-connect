@@ -41,6 +41,8 @@ class RolePermissionSeeder extends Seeder
                 'users.manage' => 'Activate and deactivate user accounts',
                 'farmers.review' => 'Approve or reject farmer registrations',
                 'farms.manage' => 'Add and manage own farms',
+                'produce.manage' => 'List and manage own produce',
+                'produce.review' => 'Review and moderate produce listings',
                 'reports.view' => 'View admin dashboard and reports',
                 'locations.manage' => 'Manage state, district, taluka and village master data',
                 'settings.manage' => 'Manage platform settings',
@@ -59,6 +61,7 @@ class RolePermissionSeeder extends Seeder
             );
             $roleModels['farmer']->permissions()->sync([
                 $permissionModels['farms.manage']->id,
+                $permissionModels['produce.manage']->id,
             ]);
             $roleModels['buyer']->permissions()->sync([]);
             $roleModels['equipment_owner']->permissions()->sync([]);

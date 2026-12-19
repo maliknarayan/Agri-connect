@@ -1,6 +1,6 @@
 # AgriConnect API Reference
 
-Phase 1 (Foundation) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
+Phase 1 (Foundation) and Phase 2 (Produce Marketplace Core) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
 
 - **Base URL (local):** `http://localhost:8000/api`
 - **Request/response format:** JSON (UTF-8), except multipart form-data for file uploads.
@@ -23,7 +23,7 @@ Successful request with data:
 }
 ```
 
-Successful request with nothing to return (`logout`, `forgot-password`, `reset-password`, profile password change, `DELETE /farms/{farm}`): the `data` key is **omitted**:
+Successful request with nothing to return (`logout`, `forgot-password`, `reset-password`, profile password change, `DELETE /farms/{farm}`, `DELETE /farmer/produce/{produce}`): the `data` key is **omitted**:
 
 ```json
 {
@@ -79,7 +79,7 @@ Error responses:
 | Status | When | Envelope details |
 | --- | --- | --- |
 | `200 OK` | Successful read/update/delete/action | `success: true`, `message`, `data` (if any) |
-| `201 Created` | `POST /register`, `POST /farms` | `success: true`, `message`, `data` |
+| `201 Created` | `POST /register`, `POST /farms`, `POST /farmer/produce` | `success: true`, `message`, `data` |
 | `401 Unauthorized` | Missing/invalid/revoked Bearer token, or logged out session | `{"success": false, "message": "Unauthenticated. Please sign in to continue."}` |
 | `403 Forbidden` | Role/permission mismatch, deactivated account (active session), deactivated login | `{"success": false, "message": "..."}` — no `errors` |
 | `404 Not Found` | Missing resource or unknown `/api/*` route | `{"success": false, "message": "The requested resource was not found."}` or `"The requested endpoint was not found."` |
@@ -130,10 +130,11 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 ### 1.5 File uploads and method spoofing
 
 - Uploads use the Laravel `public` disk (`backend/storage/app/public`), exposed at `APP_URL/storage/...` after `php artisan storage:link`. `APP_URL` must therefore be the browser-reachable backend URL (for example `http://localhost:8000`).
-- Multipart forms cannot carry `PUT` bodies in PHP. Send the form as `POST` with `_method=PUT` (Laravel method spoofing). The routes are declared for `PUT`/`PATCH`; the SPA uses `POST` + `_method=PUT` for `PUT /profile` and `PUT /farms/{farm}`.
+- Multipart forms cannot carry `PUT` bodies in PHP. Send the form as `POST` with `_method=PUT` (Laravel method spoofing). The routes are declared for `PUT`/`PATCH`; the SPA uses `POST` + `_method=PUT` for `PUT /profile`, `PUT /farms/{farm}` and `PUT /farmer/produce/{produce}`.
 - **Avatar:** field `avatar`, image `jpg, jpeg, png, webp`, max **2048 KB**. `remove_avatar=true` removes it (a newly uploaded avatar wins over removal in the same request). Replacing or removing an avatar deletes the old file.
-- **Farm images:** field `images[]`, up to **5 per farm**, each image `jpg, jpeg, png, webp`, max **4096 KB**. On update, `remove_image_ids[]` removes existing images owned by that farm, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images`). Removed rows and their files are deleted. Deleting a farm deletes all of its image files.
-- Removed image rows are scoped to the farm being updated, and their files are deleted. Removing or replacing an avatar deletes the previous avatar file. Deleting a farm deletes all of its image files.
+- **Farm images:** field `images[]`, up to **5 per farm**, each image `jpg, jpeg, png, webp`, max **4096 KB**. On update, `remove_image_ids[]` removes existing images owned by that farm, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images`). Removed rows and their files are deleted. Deleting a farm deletes its images, its produce listings and those listings' image files.
+- **Produce listing images:** field `images[]`, up to **5 per listing**, each image `jpg, jpeg, png, webp`, max **4096 KB**; files are stored under `produce/{listingId}` on the `public` disk. On update, `remove_image_ids[]` (max 20 entries) removes existing images owned by that listing, then new `images[]` are added; the total after removal plus additions must not exceed 5 (`422`, `errors.images` = `A produce listing can have at most 5 photographs.`). Removed rows and their files are deleted. Deleting a listing deletes all of its image files.
+- The SPA sends all of these multipart updates as `POST` with `_method=PUT`.
 
 ### 1.6 Validation summary
 
@@ -142,6 +143,9 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 - **Email:** lowercased and trimmed on register/login/forgot/reset; must pass `email:rfc` and be unique. Email cannot be changed after registration.
 - **Location hierarchy:** every location reference requires `state_id` (existing state), `district_id` (existing district in that state), `taluka_id` (existing taluka in that district) and `village_id` (existing village in that taluka). Mismatched hierarchy → `422`.
 - **Terms:** `terms` is required and must be accepted (`true`, `1`, `"1"`, `"yes"`, `"on"`).
+- **Produce listing:** `farm_id` must belong to the authenticated farmer's profile; `product_category_id` must exist; `title` is trimmed and max 120; `description` is trimmed, 10–2000 chars; `unit` enum; `price_per_unit` > 0 and ≤ 999999.99; `available_quantity` ≥ 0 and ≤ 999999.99.
+- **Listing rejection:** `reason` is trimmed, required, 5–500 chars.
+- **Public produce visibility:** an approved listing is public only while `available_quantity > 0`, its farmer profile is approved and its category is active. See [section 7](#7-public-produce-marketplace).
 
 ### 1.7 Enumerations
 
@@ -153,6 +157,8 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 | `land_unit` | `acre`, `hectare`, `guntha` |
 | `buyer_type` | `household`, `retailer`, `wholesaler`, `hotel_restaurant`, `institution`, `other` |
 | `verification_status` (read-only) | `pending`, `approved`, `rejected` |
+| `unit` (produce listing) | `kg`, `quintal`, `tonne`, `dozen`, `piece`, `bunch`, `litre`, `bag` |
+| listing `status` (read-only) | `pending` ("Pending review"), `approved`, `rejected` |
 
 ---
 
@@ -271,6 +277,8 @@ Used by public directory, admin farmer lists, approvals, and nested in `UserReso
 - `total_land_area` is returned as a float; `is_primary` as a boolean.
 - `irrigation_type` / `irrigation_type_label` are `null` when not set.
 - In `FarmerProfileResource.location` / `FarmResource.location`, the `state`, `district`, `taluka`, `village` **names** are `null` when the corresponding relation was not loaded.
+- `images` is included when the `images` relation is loaded; produce endpoints do not load farm images, so nested farms in `ProduceListingResource.farm` omit the `images` key.
+- Deleting a farm also deletes its produce listings and their images (see [section 9.5](#95-delete-farmsfarm)).
 
 ### 2.4 `BuyerProfileResource`
 
@@ -325,6 +333,61 @@ Used by public directory, admin farmer lists, approvals, and nested in `UserReso
 | District | `id`, `state_id`, `name` |
 | Taluka | `id`, `district_id`, `name` |
 | Village | `id`, `taluka_id`, `name` |
+
+### 2.7 `ProductCategoryResource`
+
+```json
+{
+  "id": 2,
+  "name": "Fruits",
+  "slug": "fruits",
+  "description": "Orchard and field fruits, ripe and ready.",
+  "is_active": true,
+  "sort_order": 2,
+  "listings_count": 2
+}
+```
+
+- `listings_count` is included only when the query counted listings (`GET /categories`). It counts only **publicly visible** listings, not every listing in the category.
+- In `ProduceListingResource.category`, the nested category omits `listings_count` because it is not counted there.
+
+### 2.8 `ProduceListingResource`
+
+```json
+{
+  "id": 1,
+  "title": "Organic Bananas",
+  "description": "Naturally ripened organic bananas grown at Sahyadri Fruit Orchard without chemical ripening agents.",
+  "unit": "kg",
+  "unit_label": "Kilogram (kg)",
+  "price_per_unit": 45,
+  "available_quantity": 250,
+  "status": "approved",
+  "status_label": "Approved",
+  "is_publicly_visible": true,
+  "approved_at": "2026-12-18T15:18:48+05:30",
+  "category": { "id": 2, "name": "Fruits", "slug": "fruits", "description": "…", "is_active": true, "sort_order": 2 },
+  "farm": { "...": "FarmResource" },
+  "farmer_profile": { "...": "FarmerProfileResource with user and location names" },
+  "images": [
+    {
+      "id": 1,
+      "url": "http://localhost:8000/storage/produce/1/abc123.jpg",
+      "original_name": "bananas.jpg",
+      "sort_order": 0
+    }
+  ],
+  "created_at": "2026-12-18T15:18:48+05:30",
+  "updated_at": "2026-12-18T15:18:48+05:30"
+}
+```
+
+- `price_per_unit` and `available_quantity` are numbers (`float`); `approved_at` is an ISO-8601 string or `null`.
+- `is_publicly_visible` is computed: `status = "approved"` **and** `available_quantity > 0` **and** farmer profile `verification_status = "approved"` **and** category `is_active = true`. It does not control access to the farmer/admin endpoints; those lists show every listing regardless of visibility.
+- `rejection_reason` and `rejected_at` are included only for the owning farmer and `super_admin`; for public and other viewers the keys are **omitted** (`rejection_reason` can be `null` for the owner). `approved_at` is always present (`null` when not approved).
+- `images` is ordered by `sort_order` and is always an array (`[]` when none).
+- `category`, `farm`, `farmer_profile` and `images` are included when their relations are loaded; every produce endpoint loads them. In the nested `farm`, location names are loaded but farm `images` are not. In the nested `farmer_profile`, location names and `user` are loaded, but the profile's `farms` are not.
+- Public listing endpoints never expose a listing whose computed visibility is false; they return `404` instead.
 
 ---
 
@@ -525,7 +588,87 @@ Ordering: newest farmer profiles first (`created_at` descending). Response: pagi
 
 ---
 
-## 7. Farm management (role `farmer`)
+## 7. Public produce marketplace
+
+No authentication required. Only **publicly visible** listings are exposed publicly: `status = "approved"`, `available_quantity > 0`, owning farmer profile `verification_status = "approved"` and product category `is_active = true`. Pending, rejected, out-of-stock, unverified-farmer and inactive-category listings behave as non-existent (`404` on detail), are excluded from lists and are not counted in category `listings_count`.
+
+### 7.1 `GET /categories`
+
+Returns `data`: array of active `ProductCategoryResource` (with `listings_count` counting publicly visible listings only), ordered by `sort_order` then `name`. Not paginated. Message `Produce categories loaded.`
+
+Seeded categories: Vegetables, Fruits, Grains & Cereals, Pulses & Legumes, Spices & Condiments, Flowers & Plants, Dairy & Farm Products, Other Produce.
+
+### 7.2 `GET /produce`
+
+Query parameters:
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `search` | string | – | LIKE match on listing `title`, `description`, category `name` or farm `farm_name` |
+| `category_id` | integer | – | Exact `product_category_id` |
+| `district_id` | integer | – | Exact farm district (`farms.district_id`) |
+| `unit` | string | – | Exact listing unit (enum value; unknown value returns an empty page) |
+| `sort` | string | `newest` | `newest` (`created_at` desc, `id` desc), `price_asc` (`price_per_unit` asc, `id` asc), `price_desc` (`price_per_unit` desc, `id` desc); unknown values fall back to `newest` |
+| `per_page` | integer | `9` | Clamped to 3–24 |
+| `page` | integer | `1` | Standard pagination |
+
+Returns paginated `ProduceListingResource` (public shape: no `rejection_reason` / `rejected_at`), message `Produce listings loaded.` Filter and pagination query strings are preserved in pagination URLs.
+
+### 7.3 `GET /produce/{produce}`
+
+`{produce}` is the produce listing ID. Returns `data`: `ProduceListingResource` (public shape), message `Produce listing loaded.` A non-visible or unknown listing returns `404` with `The requested resource was not found.`
+
+---
+
+## 8. Farmer produce management (role `farmer`)
+
+All routes require a Bearer token, an active account, the `farmer` role and the `produce.manage` permission. The seeded `farmer` role holds `produce.manage`; `super_admin` cannot use these routes unless the user also holds the `farmer` role, because the `role:farmer` middleware runs as well.
+
+- A farmer can only see and modify their own produce listings; another farmer's listing ID returns `404` from the controller (requests are validated first, so an invalid payload can return `422` before ownership is checked).
+- There is no separate show endpoint; `GET /farmer/produce` returns full `ProduceListingResource` items including review fields.
+- Listing `farm_id` must be one of the authenticated farmer's farms. The linked farm must remain on the profile; a listing cannot reference another farmer's farm.
+- Status lifecycle:
+  - Creating a listing sets `status = "pending"`.
+  - Editing a `pending` listing keeps it `pending`.
+  - Editing an `approved` listing keeps it `approved` (it stays publicly visible while the visibility conditions hold, e.g. stock > 0).
+  - Editing a `rejected` listing **resubmits** it: `status` becomes `pending`, and `rejection_reason`, `approved_at`, `rejected_at` and `reviewed_by` are cleared.
+- Images: see [section 1.5](#15-file-uploads-and-method-spoofing). At most 5 images and 4 MB each; the total after `remove_image_ids[]` plus newly uploaded `images[]` must not exceed 5 (`422`, `errors.images`). Removed image rows and files are deleted. Deleting a listing or its farm deletes all remaining listing image files.
+
+Store / update field rules:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `farm_id` | integer | required, must be a farm owned by the authenticated farmer |
+| `product_category_id` | integer | required, existing product category |
+| `title` | string | required, trimmed, max 120 |
+| `description` | string | required, trimmed, 10–2000 chars |
+| `unit` | string | required, enum (`kg`, `quintal`, `tonne`, `dozen`, `piece`, `bunch`, `litre`, `bag`) |
+| `price_per_unit` | number | required, > 0, max 999999.99 |
+| `available_quantity` | number | required, ≥ 0, max 999999.99 |
+| `images[]` | files | nullable array, max 5; each image JPG/JPEG/PNG/WebP, max 4096 KB |
+| `remove_image_ids[]` | integers | update only; nullable array max 20; only IDs belonging to this listing are removed |
+
+### 8.1 `GET /farmer/produce`
+
+Returns `data`: array of the farmer's own `ProduceListingResource`, newest first, not paginated. Includes `rejection_reason` and `rejected_at` because the viewer is the owner. Message `Your produce listings loaded.`
+
+Pending (unverified) farmers can use the workspace; their listings remain hidden from the public marketplace until the farmer profile is approved.
+
+### 8.2 `POST /farmer/produce`
+
+Multipart form-data (or JSON when there are no images). Returns `201 Created` with `data`: the new `ProduceListingResource` (status `pending`), message `Produce listing submitted for review.` Writes activity log `produce.created`.
+
+### 8.3 `PUT /farmer/produce/{produce}` (also `PATCH`; multipart uses `POST` + `_method=PUT`)
+
+Full update: all required fields must be sent. Returns `data`: updated `ProduceListingResource`. Message is `Produce listing updated and resubmitted for review.` when the listing was `rejected` and is now `pending`; otherwise `Produce listing updated successfully.` Writes `produce.updated`, or `produce.resubmitted` for a rejected listing.
+
+### 8.4 `DELETE /farmer/produce/{produce}`
+
+Deletes the listing, its image rows and its stored image files. Returns `200 OK`, **no `data`**, message `Produce listing removed successfully.` Writes `produce.deleted` with subject type `FarmerProfile` and `properties.produce_listing_id`. Unknown or unowned listing → `404`.
+
+---
+
+## 9. Farm management (role `farmer`)
 
 All routes require a Bearer token, an active account and the `farmer` role. A farmer can only see and modify their own farms; another farmer's farm ID returns `404`. Farms carry `is_primary` semantics:
 
@@ -548,29 +691,29 @@ Store and update field rules:
 | `images[]` | files | nullable, max 5, each image ≤ 4096 KB | nullable, max 5, each image ≤ 4096 KB |
 | `remove_image_ids[]` | integers | – | nullable, max 20 entries; only IDs belonging to this farm are removed |
 
-### 7.1 `GET /farms`
+### 9.1 `GET /farms`
 
 Returns `data`: array of the farmer's `FarmResource`, ordered primary first, then by `farm_name`. Not paginated. Message `Farms loaded.`
 
-### 7.2 `POST /farms`
+### 9.2 `POST /farms`
 
 Multipart form-data (or JSON when no images). Returns `201 Created` with `data`: the new `FarmResource` (images and location names loaded), message `Farm added successfully.` Writes activity log `farm.created`.
 
-### 7.3 `GET /farms/{farm}`
+### 9.3 `GET /farms/{farm}`
 
 Returns `data`: `FarmResource` for an owned farm, message `Farm loaded.` Unknown or unowned → `404`.
 
-### 7.4 `PUT /farms/{farm}` (also `PATCH`; multipart uses `POST` + `_method=PUT`)
+### 9.4 `PUT /farms/{farm}` (also `PATCH`; multipart uses `POST` + `_method=PUT`)
 
 Replaces the modifiable farm fields (full update — all required fields must be sent). Removing and adding images are handled in the same request. If the resulting image count exceeds 5 → `422`, `errors.images` = `A farm can have at most 5 photographs.` Returns `data`: updated `FarmResource`, message `Farm updated successfully.` Writes `farm.updated`.
 
-### 7.5 `DELETE /farms/{farm}`
+### 9.5 `DELETE /farms/{farm}`
 
-Deletes the farm, its images (rows and files) and, if it was primary, promotes the remaining farm with the lowest ID. Returns `200 OK`, **no `data`**, message `Farm removed successfully.` Writes `farm.deleted` with `properties.farm_id`. Last farm → `422`, `errors.farm` = `You must keep at least one farm on your profile.`
+Deletes the farm, its images (rows and files) and, if it was primary, promotes the remaining farm with the lowest ID. Deleting a farm also removes its produce listings and those listings' image files (foreign-key cascade plus file cleanup). Returns `200 OK`, **no `data`**, message `Farm removed successfully.` Writes `farm.deleted` with `properties.farm_id`. Last farm → `422`, `errors.farm` = `You must keep at least one farm on your profile.`
 
 ---
 
-## 8. Admin endpoints (RBAC)
+## 10. Admin endpoints (RBAC)
 
 All admin routes require a Bearer token and an active account, plus the listed permission. `super_admin` passes every check because `User::hasPermission` returns `true` for `super_admin`. Other roles receive `403` (`You do not have permission to perform this action.`) when the permission is missing.
 
@@ -578,14 +721,14 @@ Seeded permission matrix:
 
 | Role | Permissions |
 | --- | --- |
-| `super_admin` | all 7: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `reports.view`, `locations.manage`, `settings.manage` |
-| `farmer` | `farms.manage` |
+| `super_admin` | all 9: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `produce.manage`, `produce.review`, `reports.view`, `locations.manage`, `settings.manage` |
+| `farmer` | `farms.manage`, `produce.manage` |
 | `buyer` | none |
 | `equipment_owner` | none |
 
-`locations.manage` and `settings.manage` exist in RBAC for future phases; no Phase 1 endpoint uses them.
+`locations.manage` and `settings.manage` exist in RBAC for future phases; no endpoint uses them yet. `produce.manage` is used by the farmer produce routes (which also require role `farmer`); `produce.review` gates the admin produce endpoints below.
 
-### 8.1 `GET /admin/dashboard` — `reports.view`
+### 10.1 `GET /admin/dashboard` — `reports.view`
 
 Returns:
 
@@ -602,7 +745,11 @@ Returns:
       "rejected_farmers": 0,
       "active_users": 5,
       "inactive_users": 0,
-      "total_farms": 3
+      "total_farms": 3,
+      "pending_produce_listings": 2,
+      "approved_produce_listings": 2,
+      "rejected_produce_listings": 0,
+      "total_produce_listings": 4
     },
     "monthly_registrations": [
       { "label": "Jul 2026", "count": 0 }
@@ -616,8 +763,9 @@ Returns:
 
 - `monthly_registrations`: 6 entries, oldest month first, ending with the current month; `count` is the number of users whose `created_at` falls in that month. `label` format is `M Y` in the app timezone.
 - `recent_registrations`: up to 6 newest users as `UserResource` (with `roles`, `permissions`, `farmer_profile` including state/district names; states/districts only, no farms). Not paginated.
+- `pending_produce_listings`, `approved_produce_listings`, `rejected_produce_listings`, `total_produce_listings`: counts of all produce listings by review status, regardless of public visibility.
 
-### 8.2 `GET /admin/farmers` — `farmers.review`
+### 10.2 `GET /admin/farmers` — `farmers.review`
 
 Paginated list of farmer profiles for moderation.
 
@@ -629,11 +777,11 @@ Paginated list of farmer profiles for moderation.
 
 Order: newest profiles first. Response: paginated `FarmerProfileResource` (with `user`, location names, `farms` with images), message `Farmer registrations loaded.`
 
-### 8.3 `GET /admin/farmers/pending` — `farmers.review`
+### 10.3 `GET /admin/farmers/pending` — `farmers.review`
 
 Same as `GET /admin/farmers` with `status` forced to `pending` (any `status` query parameter is ignored; `search` and `per_page` still apply).
 
-### 8.4 `PUT /admin/farmers/{farmer}/approve` — `farmers.review`
+### 10.4 `PUT /admin/farmers/{farmer}/approve` — `farmers.review`
 
 `{farmer}` is the farmer profile ID. No body required.
 
@@ -644,7 +792,7 @@ Same as `GET /admin/farmers` with `status` forced to `pending` (any `status` que
 
 Once approved, the farmer appears in the public directory (`GET /farmers`). Approval does not affect the farmer's ability to sign in.
 
-### 8.5 `PUT /admin/farmers/{farmer}/reject` — `farmers.review`
+### 10.5 `PUT /admin/farmers/{farmer}/reject` — `farmers.review`
 
 **Body:** `{ "reason": "..." }` — required string, 5–500 characters after trimming.
 
@@ -653,7 +801,7 @@ Once approved, the farmer appears in the public directory (`GET /farmers`). Appr
 - Writes `admin.farmer_rejected` with `properties.reason`.
 - Returns `data`: updated `FarmerProfileResource`, message `Farmer registration rejected.`
 
-### 8.6 `GET /admin/users` — `users.view`
+### 10.6 `GET /admin/users` — `users.view`
 
 Paginated user list with roles, permissions, farmer profile (with location and farms/images names) and buyer profile.
 
@@ -666,7 +814,7 @@ Paginated user list with roles, permissions, farmer profile (with location and f
 
 Order: newest users first. Response: paginated `UserResource`, message `Users loaded.`
 
-### 8.7 `PUT /admin/users/{user}/status` — `users.manage`
+### 10.7 `PUT /admin/users/{user}/status` — `users.manage`
 
 **Body:** `{ "is_active": true | false }` (required boolean).
 
@@ -676,7 +824,7 @@ Order: newest users first. Response: paginated `UserResource`, message `Users lo
 - Writes `admin.user_deactivated` or `admin.user_activated`.
 - Returns `data`: updated `UserResource` (roles, permissions, profiles loaded); message `User account deactivated and signed out.` or `User account activated.`
 
-### 8.8 `GET /admin/roles` — `users.view`
+### 10.8 `GET /admin/roles` — `users.view`
 
 Returns `data`: array of `RoleResource` sorted by `display_name`:
 
@@ -686,7 +834,7 @@ Returns `data`: array of `RoleResource` sorted by `display_name`:
 
 Not paginated. Message `Roles loaded.`
 
-### 8.9 `GET /admin/activity-logs` — `users.view`
+### 10.9 `GET /admin/activity-logs` — `users.view`
 
 Paginated audit trail, newest first.
 
@@ -698,7 +846,7 @@ Paginated audit trail, newest first.
 
 Response: paginated `ActivityLogResource`, message `Activity logs loaded.`
 
-Recorded actions in Phase 1:
+Recorded actions:
 
 | Action | Actor | Trigger |
 | --- | --- | --- |
@@ -713,10 +861,49 @@ Recorded actions in Phase 1:
 | `farm.created` | farmer | Farm added |
 | `farm.updated` | farmer | Farm updated |
 | `farm.deleted` | farmer | Farm deleted (includes `farm_id` property) |
+| `produce.created` | farmer | Produce listing submitted for review |
+| `produce.updated` | farmer | Produce listing updated while pending or approved |
+| `produce.resubmitted` | farmer | Rejected produce listing edited and resubmitted (`status` returns to `pending`) |
+| `produce.deleted` | farmer | Produce listing deleted (subject is the farmer profile; `properties.produce_listing_id`) |
+| `admin.produce_approved` | admin | Produce listing approved from pending or rejected |
+| `admin.produce_rejected` | admin | Produce listing rejected (includes `reason` property) |
+
+### 10.10 `GET /admin/produce` — `produce.review`
+
+Paginated moderation list of produce listings across all statuses.
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `status` | string | `pending` | `pending`, `approved`, `rejected`; any other value (including `all`) applies no status filter |
+| `search` | string | – | LIKE match on listing `title`, category `name`, farm `farm_name`, farmer `name` or farmer `email` |
+| `category_id` | integer | – | Exact `product_category_id` (ignored when ≤ 0) |
+| `per_page` | integer | `12` | Clamped to 5–50 |
+
+Order: newest first (`created_at` desc, `id` desc). Response: paginated `ProduceListingResource` with review fields (`rejection_reason`, `rejected_at`) and `is_publicly_visible` on every row, message `Produce listings loaded.` Approved rows that are not publicly visible (for example an approved listing of an unverified farmer or with zero stock) are included with `is_publicly_visible: false` for oversight.
+
+### 10.11 `PUT /admin/produce/{produce}/approve` — `produce.review`
+
+No body required. `{produce}` is the produce listing ID.
+
+- Approves a `pending` or `rejected` listing: sets `status = "approved"`, `rejection_reason = null`, `approved_at = now`, `rejected_at = null`, `reviewed_by = admin ID`.
+- Already-approved listing → `422`, `errors.status` = `This produce listing is already approved.` Unknown listing → `404`.
+- Writes `admin.produce_approved` (description `Approved produce listing "{title}" from {farmer name}.`).
+- Returns `data`: updated `ProduceListingResource` (with review fields and computed `is_publicly_visible`).
+- Message is `{title} is now approved and live on the marketplace.` when the listing is publicly visible; otherwise `{title} is approved. It will appear on the marketplace once the farmer is verified and stock is available.` (the listing is saved and approved but remains hidden from public endpoints until all visibility conditions hold).
+
+### 10.12 `PUT /admin/produce/{produce}/reject` — `produce.review`
+
+**Body:** `{ "reason": "..." }` — required string, trimmed, 5–500 characters; validation failures return `422` on `errors.reason`.
+
+- Rejects a `pending` or `approved` listing (approved listings can be taken down): sets `status = "rejected"`, stores `rejection_reason`, sets `rejected_at = now`, clears `approved_at`, records `reviewed_by = admin ID`.
+- Already-rejected listing → `422`, `errors.status` = `This produce listing is already rejected.` Unknown listing → `404`.
+- Writes `admin.produce_rejected` with `properties.reason` (description `Rejected produce listing "{title}" from {farmer name}.`).
+- Returns `data`: updated `ProduceListingResource`, message `Produce listing rejected.`
+- The listing disappears from public endpoints immediately. The owning farmer sees the rejection reason on `GET /farmer/produce` and can edit and resubmit it (`POST /farmer/produce/{id}` with `_method=PUT`), which returns it to `pending`.
 
 ---
 
-## 9. Endpoint index
+## 11. Endpoint index
 
 | Method | Path | Access |
 | --- | --- | --- |
@@ -737,16 +924,26 @@ Recorded actions in Phase 1:
 | `GET` | `/locations/talukas/{taluka}/villages` | Public |
 | `GET` | `/farmers` | Public |
 | `GET` | `/farmers/{farmer}` | Public |
+| `GET` | `/categories` | Public |
+| `GET` | `/produce` | Public |
+| `GET` | `/produce/{produce}` | Public |
 | `GET` | `/farms` | Bearer + active + role `farmer` |
 | `POST` | `/farms` | Bearer + active + role `farmer` |
 | `GET` | `/farms/{farm}` | Bearer + active + role `farmer` (owner only) |
 | `PUT`, `PATCH` | `/farms/{farm}` | Bearer + active + role `farmer` (owner only) |
 | `DELETE` | `/farms/{farm}` | Bearer + active + role `farmer` (owner only) |
+| `GET` | `/farmer/produce` | Bearer + active + role `farmer` + `produce.manage` |
+| `POST` | `/farmer/produce` | Bearer + active + role `farmer` + `produce.manage` |
+| `PUT`, `PATCH` | `/farmer/produce/{produce}` | Bearer + active + role `farmer` + `produce.manage` (owner only; multipart via `POST` + `_method=PUT`) |
+| `DELETE` | `/farmer/produce/{produce}` | Bearer + active + role `farmer` + `produce.manage` (owner only) |
 | `GET` | `/admin/dashboard` | Bearer + active + `reports.view` |
 | `GET` | `/admin/farmers` | Bearer + active + `farmers.review` |
 | `GET` | `/admin/farmers/pending` | Bearer + active + `farmers.review` |
 | `PUT` | `/admin/farmers/{farmer}/approve` | Bearer + active + `farmers.review` |
 | `PUT` | `/admin/farmers/{farmer}/reject` | Bearer + active + `farmers.review` |
+| `GET` | `/admin/produce` | Bearer + active + `produce.review` |
+| `PUT` | `/admin/produce/{produce}/approve` | Bearer + active + `produce.review` |
+| `PUT` | `/admin/produce/{produce}/reject` | Bearer + active + `produce.review` |
 | `GET` | `/admin/users` | Bearer + active + `users.view` |
 | `PUT` | `/admin/users/{user}/status` | Bearer + active + `users.manage` |
 | `GET` | `/admin/roles` | Bearer + active + `users.view` |

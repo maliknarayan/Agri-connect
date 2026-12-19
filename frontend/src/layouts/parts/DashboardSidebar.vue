@@ -9,7 +9,9 @@ import {
   LayoutDashboard,
   LogOut,
   Settings,
+  ShoppingBasket,
   Sprout,
+  Store,
   UserRound,
   Users,
   Wheat,
@@ -54,6 +56,7 @@ const navItems = computed(() => {
       return [
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
         { to: `${base}/farms`, label: 'My farms', icon: Sprout },
+        { to: `${base}/produce`, label: 'My produce', icon: ShoppingBasket },
         { to: `${base}/profile`, label: 'Farmer profile', icon: UserRound },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
       ]
@@ -72,6 +75,7 @@ const navItems = computed(() => {
       return [
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
         { to: `${base}/farmers`, label: 'Farmer approvals', icon: ClipboardCheck },
+        { to: `${base}/produce`, label: 'Produce moderation', icon: Store },
         { to: `${base}/users`, label: 'Users', icon: Users },
         { to: `${base}/activity-logs`, label: 'Activity logs', icon: Activity },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
@@ -96,6 +100,7 @@ const otherSpaces = computed(() =>
 
 const publicLinks = [
   { to: { name: 'home' }, label: 'Public home', icon: House },
+  { to: { name: 'marketplace' }, label: 'Produce marketplace', icon: ShoppingBasket },
   { to: { name: 'farmers' }, label: 'Find farmers', icon: Wheat },
 ]
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Farm;
 use App\Models\FarmerProfile;
+use App\Models\ProduceListingImage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -125,11 +126,15 @@ class FarmService
 
             $wasPrimary = $farm->is_primary;
             $paths = $farm->images()->pluck('path')->all();
+            $listingImagePaths = ProduceListingImage::query()
+                ->whereHas('listing', fn ($query) => $query->where('farm_id', $farm->id))
+                ->pluck('path')
+                ->all();
             $farmName = $farm->farm_name;
             $farmId = $farm->id;
 
             $farm->delete();
-            Storage::disk('public')->delete($paths);
+            Storage::disk('public')->delete(array_merge($paths, $listingImagePaths));
 
             if ($wasPrimary) {
                 $nextFarm = $profile->farms()->orderBy('id')->first();
@@ -160,7 +165,9 @@ class FarmService
             return;
         }
 
-        $nextOrder = (int) $farm->images()->max('sort_order');
+        $nextOrder = $farm->images()->exists()
+            ? ((int) $farm->images()->max('sort_order')) + 1
+            : 0;
 
         foreach ($images as $index => $image) {
             $path = $image->store("farms/{$farm->id}", 'public');
@@ -168,7 +175,7 @@ class FarmService
             $farm->images()->create([
                 'path' => $path,
                 'original_name' => mb_substr($image->getClientOriginalName(), 0, 250),
-                'sort_order' => $nextOrder + $index + ($nextOrder > 0 ? 1 : 0),
+                'sort_order' => $nextOrder + $index,
             ]);
         }
     }

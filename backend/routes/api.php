@@ -3,12 +3,15 @@
 use App\Http\Controllers\Admin\AdminActivityLogController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminFarmerController;
+use App\Http\Controllers\Admin\AdminProduceController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\FarmController;
 use App\Http\Controllers\FarmerController;
+use App\Http\Controllers\FarmerProduceController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProduceController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('throttle:api')->group(function (): void {
@@ -46,6 +49,15 @@ Route::middleware('throttle:api')->group(function (): void {
 
     /*
     |--------------------------------------------------------------------------
+    | Public: produce marketplace
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/categories', [ProduceController::class, 'categories']);
+    Route::get('/produce', [ProduceController::class, 'index']);
+    Route::get('/produce/{produce}', [ProduceController::class, 'show']);
+
+    /*
+    |--------------------------------------------------------------------------
     | Authenticated users
     |--------------------------------------------------------------------------
     */
@@ -64,6 +76,10 @@ Route::middleware('throttle:api')->group(function (): void {
 
         Route::middleware('role:farmer')->group(function (): void {
             Route::apiResource('farms', FarmController::class);
+            Route::apiResource('farmer/produce', FarmerProduceController::class)
+                ->parameters(['farmer/produce' => 'produce'])
+                ->except(['show'])
+                ->middleware('permission:produce.manage');
         });
     });
 
@@ -94,6 +110,13 @@ Route::middleware('throttle:api')->group(function (): void {
                 ->middleware('permission:farmers.review');
             Route::put('/farmers/{farmer}/reject', [AdminFarmerController::class, 'reject'])
                 ->middleware('permission:farmers.review');
+
+            Route::get('/produce', [AdminProduceController::class, 'index'])
+                ->middleware('permission:produce.review');
+            Route::put('/produce/{produce}/approve', [AdminProduceController::class, 'approve'])
+                ->middleware('permission:produce.review');
+            Route::put('/produce/{produce}/reject', [AdminProduceController::class, 'reject'])
+                ->middleware('permission:produce.review');
 
             Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])
                 ->middleware('permission:users.view');

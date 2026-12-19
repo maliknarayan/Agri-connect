@@ -13,6 +13,7 @@ const year = new Date().getFullYear()
 
 const links = [
   { name: 'home', label: 'Home' },
+  { name: 'marketplace', label: 'Marketplace' },
   { name: 'farmers', label: 'Find farmers' },
 ]
 
@@ -141,6 +142,11 @@ watch(
           <h2 class="text-xs font-bold uppercase tracking-[0.12em] text-brand-700">Explore</h2>
           <ul class="mt-4 space-y-2.5 text-sm text-muted">
             <li><RouterLink :to="{ name: 'home' }" class="transition hover:text-brand-700">Home</RouterLink></li>
+            <li>
+              <RouterLink :to="{ name: 'marketplace' }" class="transition hover:text-brand-700">
+                Fresh produce marketplace
+              </RouterLink>
+            </li>
             <li><RouterLink :to="{ name: 'farmers' }" class="transition hover:text-brand-700">Find verified farmers</RouterLink></li>
           </ul>
         </div>

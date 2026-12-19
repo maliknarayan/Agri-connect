@@ -64,6 +64,31 @@ export function pluralize(count, singular, plural = `${singular}s`) {
   return `${count} ${Number(count) === 1 ? singular : plural}`
 }
 
+const inrFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+const quantityFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
+
+export function formatPrice(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '—'
+  return inrFormatter.format(amount)
+}
+
+export function formatQuantity(value) {
+  const quantity = Number(value)
+  if (!Number.isFinite(quantity)) return '—'
+  return quantityFormatter.format(quantity)
+}
+
+export function produceUnitLabel(value, units = []) {
+  return units.find((item) => item.value === value)?.label ?? value ?? '—'
+}
+
 export function sumLandArea(farms = []) {
   const totals = {}
   for (const farm of farms) {

@@ -98,6 +98,12 @@ export const ACTIVITY_ACTIONS = [
   { value: 'farm.created', label: 'Farm created' },
   { value: 'farm.updated', label: 'Farm updated' },
   { value: 'farm.deleted', label: 'Farm deleted' },
+  { value: 'produce.created', label: 'Produce listing created' },
+  { value: 'produce.updated', label: 'Produce listing updated' },
+  { value: 'produce.resubmitted', label: 'Produce listing resubmitted' },
+  { value: 'produce.deleted', label: 'Produce listing deleted' },
+  { value: 'admin.produce_approved', label: 'Produce listing approved' },
+  { value: 'admin.produce_rejected', label: 'Produce listing rejected' },
   { value: 'auth.password_reset', label: 'Password reset' },
 ]
 
@@ -106,3 +112,23 @@ export const ACTION_LABELS = Object.fromEntries(ACTIVITY_ACTIONS.map((item) => [
 export const MAX_FARM_IMAGES = 5
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 export const FARM_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+export const PRODUCE_UNITS = [
+  { value: 'kg', label: 'Kilogram (kg)', short: 'kg' },
+  { value: 'quintal', label: 'Quintal (100 kg)', short: 'quintal' },
+  { value: 'tonne', label: 'Tonne (1,000 kg)', short: 'tonne' },
+  { value: 'dozen', label: 'Dozen', short: 'dozen' },
+  { value: 'piece', label: 'Piece', short: 'piece' },
+  { value: 'bunch', label: 'Bunch', short: 'bunch' },
+  { value: 'litre', label: 'Litre', short: 'litre' },
+  { value: 'bag', label: 'Bag', short: 'bag' },
+]
+
+export const LISTING_STATUSES = [
+  { value: 'pending', label: 'Pending review' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+]
+
+export const MAX_PRODUCE_IMAGES = 5
+export const PRODUCE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
