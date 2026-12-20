@@ -116,6 +116,11 @@ export const ACTIVITY_ACTIONS = [
   { value: 'rental.cancelled', label: 'Equipment rental cancelled' },
   { value: 'admin.equipment_approved', label: 'Equipment listing approved' },
   { value: 'admin.equipment_rejected', label: 'Equipment listing rejected' },
+  { value: 'order.placed', label: 'Order placed' },
+  { value: 'order.confirmed', label: 'Order confirmed' },
+  { value: 'order.rejected', label: 'Order rejected' },
+  { value: 'order.delivered', label: 'Order delivered' },
+  { value: 'order.cancelled', label: 'Order cancelled' },
   { value: 'auth.password_reset', label: 'Password reset' },
 ]
 
@@ -153,5 +158,26 @@ export const EQUIPMENT_BOOKING_STATUSES = [
   { value: 'approved', label: 'Approved', badge: 'approved' },
   { value: 'rejected', label: 'Rejected', badge: 'rejected' },
   { value: 'completed', label: 'Completed', badge: 'active' },
+  { value: 'cancelled', label: 'Cancelled', badge: 'neutral' },
+]
+
+export const PAYMENT_METHODS = [
+  {
+    value: 'cash_on_delivery',
+    label: 'Cash on delivery',
+    description: 'Pay the farmer in cash when the produce is delivered to you.',
+  },
+  {
+    value: 'pay_on_pickup',
+    label: 'Pay on pickup',
+    description: 'Collect the produce from the farmer and pay in cash at pickup.',
+  },
+]
+
+export const ORDER_STATUSES = [
+  { value: 'pending', label: 'Awaiting farmer', badge: 'pending' },
+  { value: 'confirmed', label: 'Confirmed', badge: 'info' },
+  { value: 'delivered', label: 'Delivered', badge: 'active' },
+  { value: 'rejected', label: 'Rejected', badge: 'rejected' },
   { value: 'cancelled', label: 'Cancelled', badge: 'neutral' },
 ]

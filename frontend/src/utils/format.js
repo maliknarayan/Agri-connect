@@ -1,4 +1,4 @@
-import { EQUIPMENT_BOOKING_STATUSES, FARMING_TYPES, ROLE_LABELS } from './constants'
+import { EQUIPMENT_BOOKING_STATUSES, FARMING_TYPES, ORDER_STATUSES, ROLE_LABELS } from './constants'
 
 /**
  * @param {string|number|Date|null|undefined} value
@@ -114,6 +114,20 @@ export function sumLandArea(farms = []) {
  */
 export function bookingBadge(status) {
   return EQUIPMENT_BOOKING_STATUSES.find((item) => item.value === status)?.badge ?? 'neutral'
+}
+
+/**
+ * Maps a produce order status to a StatusBadge tone.
+ */
+export function orderBadge(status) {
+  return ORDER_STATUSES.find((item) => item.value === status)?.badge ?? 'neutral'
+}
+
+/**
+ * Maps an order payment status to a StatusBadge tone.
+ */
+export function paymentStatusBadge(status) {
+  return status === 'paid' ? 'approved' : 'pending'
 }
 
 /**

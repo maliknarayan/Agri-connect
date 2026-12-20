@@ -4,14 +4,18 @@ use App\Http\Controllers\Admin\AdminActivityLogController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminEquipmentController;
 use App\Http\Controllers\Admin\AdminFarmerController;
+use App\Http\Controllers\Admin\AdminOrderController;
 use App\Http\Controllers\Admin\AdminProduceController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Buyer\CartController as BuyerCartController;
+use App\Http\Controllers\Buyer\OrderController as BuyerOrderController;
 use App\Http\Controllers\EquipmentController;
 use App\Http\Controllers\EquipmentOwnerBookingController;
 use App\Http\Controllers\EquipmentOwnerListingController;
 use App\Http\Controllers\FarmController;
 use App\Http\Controllers\FarmerController;
+use App\Http\Controllers\Farmer\OrderController as FarmerOrderController;
 use App\Http\Controllers\FarmerProduceController;
 use App\Http\Controllers\FarmerRentalController;
 use App\Http\Controllers\LocationController;
@@ -102,7 +106,32 @@ Route::middleware('throttle:api')->group(function (): void {
                 Route::post('/farmer/rentals', [FarmerRentalController::class, 'store']);
                 Route::put('/farmer/rentals/{rental}/cancel', [FarmerRentalController::class, 'cancel']);
             });
+
+            Route::prefix('farmer/orders')
+                ->middleware('permission:orders.fulfill')
+                ->group(function (): void {
+                    Route::get('/', [FarmerOrderController::class, 'index']);
+                    Route::get('/{order}', [FarmerOrderController::class, 'show'])->whereNumber('order');
+                    Route::put('/{order}/confirm', [FarmerOrderController::class, 'confirm'])->whereNumber('order');
+                    Route::put('/{order}/reject', [FarmerOrderController::class, 'reject'])->whereNumber('order');
+                    Route::put('/{order}/deliver', [FarmerOrderController::class, 'deliver'])->whereNumber('order');
+                });
         });
+
+        Route::prefix('buyer')
+            ->middleware(['role:buyer', 'permission:orders.place'])
+            ->group(function (): void {
+                Route::get('/cart', [BuyerCartController::class, 'show']);
+                Route::post('/cart/items', [BuyerCartController::class, 'store']);
+                Route::put('/cart/items/{item}', [BuyerCartController::class, 'update'])->whereNumber('item');
+                Route::delete('/cart/items/{item}', [BuyerCartController::class, 'destroy'])->whereNumber('item');
+                Route::delete('/cart', [BuyerCartController::class, 'clear']);
+
+                Route::get('/orders', [BuyerOrderController::class, 'index']);
+                Route::post('/orders', [BuyerOrderController::class, 'store']);
+                Route::get('/orders/{order}', [BuyerOrderController::class, 'show'])->whereNumber('order');
+                Route::put('/orders/{order}/cancel', [BuyerOrderController::class, 'cancel'])->whereNumber('order');
+            });
 
         Route::prefix('equipment-owner')
             ->middleware(['role:equipment_owner', 'permission:equipment.manage'])
@@ -160,6 +189,12 @@ Route::middleware('throttle:api')->group(function (): void {
                 ->middleware('permission:equipment.review');
             Route::put('/equipment/{equipment}/reject', [AdminEquipmentController::class, 'reject'])
                 ->middleware('permission:equipment.review');
+
+            Route::get('/orders', [AdminOrderController::class, 'index'])
+                ->middleware('permission:orders.view');
+            Route::get('/orders/{order}', [AdminOrderController::class, 'show'])
+                ->whereNumber('order')
+                ->middleware('permission:orders.view');
 
             Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])
                 ->middleware('permission:users.view');

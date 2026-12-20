@@ -7,6 +7,7 @@ import {
   CircleAlert,
   Hourglass,
   MapPin,
+  Package,
   Plus,
   Settings,
   ShoppingBasket,
@@ -21,6 +22,7 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import FarmCard from '@/components/farms/FarmCard.vue'
 import { listFarms } from '@/services/farm.service'
+import { listIncomingOrders } from '@/services/order.service'
 import { useAuthStore } from '@/stores/auth'
 import { getApiError } from '@/utils/errors'
 import { formatDate, locationSummary, pluralize, sumLandArea } from '@/utils/format'
@@ -30,6 +32,10 @@ const auth = useAuthStore()
 const farms = ref([])
 const farmsLoading = ref(true)
 const farmsError = ref('')
+
+const pendingOrders = ref(0)
+const pendingOrdersLoading = ref(true)
+const pendingOrdersError = ref('')
 
 const profile = computed(() => auth.farmerProfile)
 const status = computed(() => profile.value?.verification_status ?? 'pending')
@@ -82,8 +88,23 @@ async function fetchFarms() {
   }
 }
 
+async function fetchPendingOrders() {
+  pendingOrdersLoading.value = true
+  pendingOrdersError.value = ''
+  try {
+    const { data } = await listIncomingOrders({ status: 'pending', per_page: 5, page: 1 })
+    pendingOrders.value = data.meta?.total ?? data.data?.length ?? 0
+  } catch (error) {
+    pendingOrdersError.value = getApiError(error, 'Unable to load your order count right now.').message
+    pendingOrders.value = 0
+  } finally {
+    pendingOrdersLoading.value = false
+  }
+}
+
 onMounted(() => {
   fetchFarms()
+  fetchPendingOrders()
   // Pick up verification changes made by an admin since the last sign-in.
   auth.refreshUser().catch(() => {})
 })
@@ -275,8 +296,73 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- Produce orders -->
+    <section
+      class="surface-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+      aria-labelledby="produce-orders-heading"
+    >
+      <div class="flex items-start gap-3">
+        <span
+          class="grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ring-inset"
+          :class="
+            pendingOrders > 0
+              ? 'bg-harvest-50 text-harvest-700 ring-harvest-100'
+              : 'bg-brand-50 text-brand-700 ring-brand-100'
+          "
+        >
+          <Package :size="21" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 id="produce-orders-heading" class="text-base font-bold text-ink">Produce orders</h2>
+          <p v-if="pendingOrdersLoading" class="mt-0.5 text-sm text-muted">Checking for new orders…</p>
+          <p v-else-if="pendingOrdersError" class="mt-0.5 text-sm text-red-700">
+            {{ pendingOrdersError }}
+            <button
+              type="button"
+              class="ml-1 font-semibold underline underline-offset-2 hover:text-red-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+              @click="fetchPendingOrders"
+            >
+              Try again
+            </button>
+          </p>
+          <p v-else-if="pendingOrders > 0" class="mt-0.5 text-sm text-muted">
+            {{ pluralize(pendingOrders, 'order') }} waiting for your confirmation. Stock is already reserved
+            for the buyer.
+          </p>
+          <p v-else class="mt-0.5 text-sm text-muted">
+            No orders are waiting for your response right now. New buyer orders will appear here.
+          </p>
+        </div>
+      </div>
+
+      <Button
+        as="router-link"
+        :to="{ name: 'farmer-orders', query: pendingOrders > 0 ? { status: 'pending' } : {} }"
+        :severity="pendingOrders > 0 ? undefined : 'secondary'"
+        :outlined="pendingOrders === 0"
+        class="shrink-0"
+      >
+        {{ pendingOrders > 0 ? 'Review pending orders' : 'Open produce orders' }}
+        <ArrowRight :size="16" aria-hidden="true" />
+      </Button>
+    </section>
+
     <!-- Quick links -->
-    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label="Quick links" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <RouterLink
+        :to="{ name: 'farmer-orders' }"
+        class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"
+      >
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+          <Package :size="20" aria-hidden="true" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-ink group-hover:text-brand-700">Produce orders</span>
+          <span class="mt-0.5 block text-xs text-muted">Confirm, reject or mark buyer orders as delivered</span>
+        </span>
+        <ArrowRight :size="17" class="shrink-0 text-brand-600 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </RouterLink>
+
       <RouterLink
         :to="{ name: 'farmer-produce' }"
         class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"

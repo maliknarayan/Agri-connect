@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Handshake,
   Hourglass,
+  Package,
   ShoppingBasket,
   Sprout,
   Tractor,
@@ -23,7 +24,7 @@ import MonthlyRegistrationsChart from '@/components/charts/MonthlyRegistrationsC
 import RoleDistributionChart from '@/components/charts/RoleDistributionChart.vue'
 import { getDashboard } from '@/services/admin.service'
 import { getApiError } from '@/utils/errors'
-import { formatDate, initials } from '@/utils/format'
+import { formatDate, formatPrice, initials } from '@/utils/format'
 
 const data = ref(null)
 const loading = ref(true)
@@ -313,6 +314,91 @@ onMounted(fetchDashboard)
             <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.total_equipment_listings ?? 0 }}</dd>
           </div>
         </dl>
+      </section>
+
+      <!-- Produce orders -->
+      <section class="surface-card p-5 sm:p-6" aria-labelledby="orders-oversight-heading">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div class="flex items-start gap-3">
+            <span
+              class="grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ring-inset"
+              :class="
+                (stats.pending_orders ?? 0) > 0
+                  ? 'bg-harvest-50 text-harvest-700 ring-harvest-100'
+                  : 'bg-brand-50 text-brand-700 ring-brand-100'
+              "
+            >
+              <Package :size="21" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 id="orders-oversight-heading" class="text-base font-bold text-ink">Produce orders oversight</h2>
+              <p class="mt-0.5 text-sm text-muted">
+                <template v-if="(stats.pending_orders ?? 0) > 0">
+                  {{ stats.pending_orders }} order{{ stats.pending_orders === 1 ? '' : 's' }} awaiting farmer
+                  confirmation. Deliveries are settled offline between buyer and farmer.
+                </template>
+                <template v-else>
+                  No orders are waiting for farmer confirmation right now. Deliveries are settled offline.
+                </template>
+              </p>
+            </div>
+          </div>
+
+          <Button
+            as="router-link"
+            :to="{ name: 'admin-orders', query: (stats.pending_orders ?? 0) > 0 ? { status: 'pending' } : {} }"
+            :severity="(stats.pending_orders ?? 0) > 0 ? undefined : 'secondary'"
+            :outlined="(stats.pending_orders ?? 0) === 0"
+          >
+            {{ (stats.pending_orders ?? 0) > 0 ? 'Review pending orders' : 'Open produce orders' }}
+            <ArrowRight :size="16" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <dl class="mt-5 grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div class="rounded-xl bg-harvest-50 px-3.5 py-3 ring-1 ring-inset ring-harvest-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-harvest-700">
+              <Hourglass :size="12" aria-hidden="true" /> Pending
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.pending_orders ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-sky-50 px-3.5 py-3 ring-1 ring-inset ring-sky-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sky-700">
+              <CircleCheck :size="12" aria-hidden="true" /> Confirmed
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.confirmed_orders ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-brand-50 px-3.5 py-3 ring-1 ring-inset ring-brand-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-brand-700">
+              <CircleCheck :size="12" aria-hidden="true" /> Delivered
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.delivered_orders ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-red-50 px-3.5 py-3 ring-1 ring-inset ring-red-100">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-red-700">
+              <CircleX :size="12" aria-hidden="true" /> Rejected
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.rejected_orders ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-cream px-3.5 py-3 ring-1 ring-inset ring-brand-100/70">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              <CircleX :size="12" aria-hidden="true" /> Cancelled
+            </dt>
+            <dd class="mt-1 text-2xl font-extrabold text-ink">{{ stats.cancelled_orders ?? 0 }}</dd>
+          </div>
+          <div class="rounded-xl bg-cream px-3.5 py-3 ring-1 ring-inset ring-brand-100/70">
+            <dt class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+              <ShoppingBasket :size="12" aria-hidden="true" /> Order value
+            </dt>
+            <dd class="mt-1 text-lg font-extrabold leading-tight text-ink sm:text-xl">
+              {{ formatPrice(stats.total_order_value ?? 0) }}
+            </dd>
+          </div>
+        </dl>
+        <p class="mt-3 text-xs text-muted">
+          {{ stats.total_orders ?? 0 }} total order{{ (stats.total_orders ?? 0) === 1 ? '' : 's' }} placed.
+          Order value excludes rejected and cancelled orders.
+        </p>
       </section>
 
       <!-- Approvals + recent registrations -->

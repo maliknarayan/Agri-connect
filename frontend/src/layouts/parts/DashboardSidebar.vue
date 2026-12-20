@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import {
@@ -10,8 +10,10 @@ import {
   House,
   LayoutDashboard,
   LogOut,
+  Package,
   Settings,
   ShoppingBasket,
+  ShoppingCart,
   Sprout,
   Store,
   Tractor,
@@ -22,15 +24,23 @@ import {
 import Button from 'primevue/button'
 import AppLogo from '@/components/common/AppLogo.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 import { initials, roleLabel } from '@/utils/format'
 
 const emit = defineEmits(['navigate'])
 
 const auth = useAuthStore()
+const cart = useCartStore()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const loggingOut = ref(false)
+
+onMounted(() => {
+  if (auth.hasRole('buyer')) {
+    cart.fetchCart().catch(() => {})
+  }
+})
 
 const activeRole = computed(() => {
   const path = route.path
@@ -60,6 +70,7 @@ const navItems = computed(() => {
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
         { to: `${base}/farms`, label: 'My farms', icon: Sprout },
         { to: `${base}/produce`, label: 'My produce', icon: ShoppingBasket },
+        { to: `${base}/orders`, label: 'Produce orders', icon: Package },
         { to: `${base}/rentals`, label: 'Equipment rentals', icon: Tractor },
         { to: `${base}/profile`, label: 'Farmer profile', icon: UserRound },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
@@ -67,6 +78,8 @@ const navItems = computed(() => {
     case 'buyer':
       return [
         { to: base, label: 'Overview', icon: LayoutDashboard, exact: true },
+        { to: `${base}/cart`, label: 'My cart', icon: ShoppingCart, badge: cart.count },
+        { to: `${base}/orders`, label: 'My orders', icon: Package },
         { to: `${base}/profile`, label: 'Buyer profile', icon: UserRound },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
       ]
@@ -84,6 +97,7 @@ const navItems = computed(() => {
         { to: `${base}/farmers`, label: 'Farmer approvals', icon: ClipboardCheck },
         { to: `${base}/produce`, label: 'Produce moderation', icon: Store },
         { to: `${base}/equipment`, label: 'Equipment moderation', icon: Tractor },
+        { to: `${base}/orders`, label: 'Produce orders', icon: Package },
         { to: `${base}/users`, label: 'Users', icon: Users },
         { to: `${base}/activity-logs`, label: 'Activity logs', icon: Activity },
         { to: `${base}/account`, label: 'Account settings', icon: Settings },
@@ -125,6 +139,7 @@ async function handleLogout() {
   loggingOut.value = true
   try {
     await auth.logout()
+    cart.reset()
     toast.add({ severity: 'success', summary: 'Signed out', detail: 'You have been signed out securely.', life: 3000 })
     await router.push({ name: 'home' })
   } finally {
@@ -160,7 +175,15 @@ async function handleLogout() {
           @click="emit('navigate')"
         >
           <component :is="item.icon" :size="18" aria-hidden="true" />
-          {{ item.label }}
+          <span class="min-w-0 flex-1">{{ item.label }}</span>
+          <span
+            v-if="item.badge"
+            class="grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold"
+            :class="isActive(item) ? 'bg-white/20 text-white' : 'bg-brand-100 text-brand-800'"
+            :aria-label="`${item.badge} items in cart`"
+          >
+            {{ item.badge > 99 ? '99+' : item.badge }}
+          </span>
         </RouterLink>
       </nav>
 

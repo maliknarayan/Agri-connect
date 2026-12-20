@@ -1,8 +1,26 @@
 # AgriConnect
 
-AgriConnect is an agriculture marketplace and farmer community platform. This repository contains the **Phase 1 (Foundation)** module, the **Phase 2 (Produce Marketplace Core)** module and the **Phase 3 (Equipment Rental Core)** module: a Laravel REST API in `backend/` and a Vue 3 single-page application in `frontend/`, with full API documentation in [`docs/API.md`](docs/API.md).
+AgriConnect is an agriculture marketplace and farmer community platform. This repository contains the **Phase 1 (Foundation)** module, the **Phase 2 (Produce Marketplace Core)** module, the **Phase 3 (Equipment Rental Core)** module and the **Phase 4 (Cart, Checkout & Produce Orders)** module: a Laravel REST API in `backend/` and a Vue 3 single-page application in `frontend/`, with full API documentation in [`docs/API.md`](docs/API.md).
 
-Phase 3 delivers equipment rental without online payments: equipment-owner self-registration and profile management, equipment listings with admin moderation, the public equipment rental catalog and detail page, farmer rental requests with owner approval/rejection/completion and farmer cancellation, plus the equipment-owner and farmer rental workspaces. **Not** part of Phase 3: cart, produce orders, payments/payouts, community, messaging and notifications.
+Phase 4 delivers produce ordering without online payments: a server-side buyer cart, single- and multi-farmer checkout with atomic stock reservation, buyer order tracking and cancellation, farmer order fulfilment (confirm / reject / mark delivered), and read-only admin order oversight. **Not** part of Phase 4: online payments/payouts, messaging/community and notifications.
+
+---
+
+## Phase 4 scope — Cart, checkout & produce orders (no online payments)
+
+| Area | Delivered |
+| --- | --- |
+| Buyer cart | Server-side cart stored in `cart_items`, one row per buyer + produce listing. `GET /api/buyer/cart` returns lines with live `line_total`, availability flags and messages plus a summary (`line_count`, `available_line_count`, `total_quantity`, `subtotal`, `farmer_count`, `has_unavailable_items`). Adding a listing already in the cart sums quantities; quantities are capped at stock and at 1,000,000; buyers cannot add their own produce. Cart add/update/remove/clear never reserve stock — availability is re-checked on every read |
+| Checkout & per-farmer splitting | `POST /api/buyer/orders` validates delivery details, payment method (`cash_on_delivery` or `pay_on_pickup`) and the full State → District → Taluka → Village hierarchy, then in one transaction locks the cart and listings, re-validates every line, groups lines by farmer and creates **one order per farmer** with a unique `AC-YYYYMMDD-XXXXXX` order number. Item title, unit, price, quantity, line total and first image are snapshotted on `order_items`; listing stock is decremented atomically and the cart is cleared. Multi-farmer orders report `order_count` and return every order |
+| Order statuses & stock | `pending` ("Awaiting farmer") → `confirmed` → `delivered`; `pending`/`confirmed` → `cancelled` by the buyer; `pending` → `rejected` by the farmer with a required reason (5–500 chars). Stock is reserved at checkout and restored when an order is rejected or cancelled (listings deleted after checkout are skipped). `payment_status` starts `pending` and becomes `paid` when the farmer marks a confirmed order delivered — no online payment is processed |
+| Buyer orders | `/buyer/cart` (quantity update, remove with confirmation, clear cart, unavailable-item warnings, order summary), `/buyer/checkout` (prefilled recipient/contact/address/location from the buyer profile, payment method radios, notes, per-farmer order preview, submit button shows "Place order"/"Place N orders"), `/buyer/orders` (status tabs, pagination, cancel pending/confirmed orders) and `/buyer/orders/:id` (status timeline, items, delivery details, farmer card, cancel action). The public produce detail page gains an ordering panel for buyers, role-specific notes for other accounts, and guest sign-in/create-account CTAs; the public header and buyer sidebar show a live cart badge |
+| Farmer order fulfilment | `/farmer/orders`: status tabs, buyer contact/delivery/notes, confirm order (pending → confirmed), mark delivered (confirmed → delivered, records payment as paid) and reject order with a required reason dialog; rejected orders show the reason shared with the buyer; cancelled orders are read-only. Farmer dashboard shows awaiting-confirmation count and a "Produce orders" section |
+| Admin order oversight | `/admin/orders` (`orders.view`): all-orders + per-status tabs, search by order number, recipient, contact, buyer or farmer, pagination and a read-only detail dialog (buyer, farmer, items, delivery details, timeline, rejection reason, buyer notes, offline-payment note). Admin dashboard adds an "Orders oversight" panel with pending/confirmed/delivered/rejected/cancelled counts, total order value (excluding rejected/cancelled) and total orders, plus a link to pending orders |
+| RBAC additions | `orders.place` (buyer), `orders.fulfill` (farmer), `orders.view` (super admin; `super_admin` bypasses all checks). Buyer routes require role `buyer` + `orders.place`; farmer order routes require role `farmer` + `orders.fulfill`; admin order routes require `orders.view` |
+| Audit trail additions | `order.placed`, `order.confirmed`, `order.rejected` (with `reason` property), `order.delivered`, `order.cancelled` (all subject: the order); the admin activity-log action filter lists all five |
+| Frontend | 37 view files total (6 new views: `buyer/CartView`, `buyer/CheckoutView`, `buyer/BuyerOrdersView`, `buyer/BuyerOrderDetailView`, `farmer/FarmerOrdersView`, `admin/AdminOrdersView`) plus a new reusable `components/cart/CartItemCard`; `cart.service.js`, `order.service.js`, `stores/cart.js`; header/sidebar cart badges, buyer/farmer/admin dashboard updates, produce detail ordering panel; loading, empty and error states throughout |
+| Demo data | 2 seeded produce orders for buyer Priya Sharma from farmer Ramesh Patil: `AC-DEMO-1001` (pending, pay on pickup, 6 kg Organic Bananas, ₹270, with a note) and `AC-DEMO-1002` (delivered and paid, cash on delivery, 2 dozen Alphonso Mangoes, ₹1,300) |
+| Documentation | This README and [`docs/API.md`](docs/API.md) updated for every Phase 4 endpoint, resource and rule |
 
 ---
 
@@ -51,7 +69,7 @@ Phase 3 delivers equipment rental without online payments: equipment-owner self-
 | Area | Delivered |
 | --- | --- |
 | Authentication | Farmer/buyer registration (equipment-owner self-registration added in Phase 3), login with email or mobile, logout, forgot/reset password (Laravel broker, reset link targets the frontend), Laravel Sanctum Bearer tokens |
-| Access control | RBAC with `super_admin`, `farmer`, `buyer`, `equipment_owner`; permissions (`users.view`, `users.manage`, `farmers.review`, `farms.manage`, `reports.view`, `locations.manage`, `settings.manage`, plus `produce.manage`, `produce.review`, `equipment.manage`, `equipment.book`, `equipment.review` added in Phases 2-3); multi-role capable schema; `role`, `permission` and `active` middleware; route guards in the SPA |
+| Access control | RBAC with `super_admin`, `farmer`, `buyer`, `equipment_owner`; permissions (`users.view`, `users.manage`, `farmers.review`, `farms.manage`, `reports.view`, `locations.manage`, `settings.manage`, plus `produce.manage`, `produce.review`, `equipment.manage`, `equipment.book`, `equipment.review` added in Phases 2-3 and `orders.place`, `orders.fulfill`, `orders.view` added in Phase 4); multi-role capable schema; `role`, `permission` and `active` middleware; route guards in the SPA |
 | Location master | Real Maharashtra LGD dataset (`backend/database/data/maharashtra_locations.csv`): 1 state, 36 districts, 358 talukas, 44,810 villages, served through cascading public endpoints |
 | Farmer registration | Creates user + role + pending farmer profile + **first farm** in one transaction; farmer can sign in while pending but only approved farmers appear publicly |
 | Buyer registration | Creates user + role + buyer profile |
@@ -80,10 +98,10 @@ agri-connect/
 │  ├─ app/                  Controllers, services, requests, resources, middleware, models, enums
 │  ├─ database/
 │  │  ├─ data/maharashtra_locations.csv
-│  │  ├─ migrations/        RBAC, locations, profiles, farms/images, activity logs, product categories, produce listings/images, equipment categories, owner profiles, equipment listings/images, equipment bookings
-│  │  └─ seeders/           DatabaseSeeder (roles/permissions → locations → product & equipment categories → admin → demo users/listings/bookings)
+│  │  ├─ migrations/        RBAC, locations, profiles, farms/images, activity logs, product categories, produce listings/images, equipment categories, owner profiles, equipment listings/images, equipment bookings, cart items, orders/order items
+│  │  └─ seeders/           DatabaseSeeder (roles/permissions → locations → product & equipment categories → admin → demo users/listings/bookings/orders)
 │  ├─ routes/api.php        Complete API route map
-│  └─ tests/                PHPUnit feature/unit tests (132 tests)
+│  └─ tests/                PHPUnit feature/unit tests (145 tests)
 ├─ frontend/                Vue 3 SPA
 │  └─ src/{views,components,layouts,router,services,stores,utils}
 ├─ docs/API.md              API reference: envelopes, errors, payloads, permissions, examples
@@ -163,7 +181,7 @@ Then create the schema and seed it:
 php artisan migrate --seed
 ```
 
-Seeding the full location dataset takes roughly 15–20 seconds and creates 1 state, 36 districts, 358 talukas and 44,810 villages. The same seed also creates 8 product categories, 9 equipment categories, the sample accounts, 4 demo produce listings, 4 demo equipment listings and 2 demo booking requests. See [Seeding controls](#seeding-and-environment-controls) if you want a faster or smaller seed.
+Seeding the full location dataset takes roughly 15–20 seconds and creates 1 state, 36 districts, 358 talukas and 44,810 villages. The same seed also creates 15 permissions across 4 roles, 8 product categories, 9 equipment categories, the sample accounts, 4 demo produce listings, 2 demo produce orders, 4 demo equipment listings and 2 demo booking requests. See [Seeding controls](#seeding-and-environment-controls) if you want a faster or smaller seed.
 
 `php artisan storage:link` creates a junction from `backend/public/storage` to `backend/storage/app/public`; uploaded farm, produce, equipment and avatar images are served from `{APP_URL}/storage/...`, so `APP_URL` must be the URL your browser uses to reach the API.
 
@@ -225,15 +243,15 @@ Vite writes the production bundle to `frontend/dist/` (git-ignored). The fronten
 | `super_admin` | AgriConnect Admin | `admin@agriconnect.test` | `9876543210` | `Admin@12345` | Can access `/admin` |
 | `farmer` (approved) | Ramesh Patil | `farmer@agriconnect.test` | `9876500001` | `Farmer@12345` | Organic; Pune → Haveli; two farms: **Patil Organic Farm** (primary, 5.50 acre, drip) and **Sahyadri Fruit Orchard** (2.50 acre, sprinkler); crops Banana, Mango, Tomato, Milk; produce listings: Organic Bananas (approved), Alphonso Mangoes (approved), Fresh Cow Milk (pending) |
 | `farmer` (pending) | Sunita Jadhav | `farmer.pending@agriconnect.test` | `9876500002` | `Farmer@12345` | Natural; Nashik → Dindori; one farm **Jadhav Natural Farm** (3.00 acre, drip); crops Grapes, Onion, Tomato; produce listing: Nashik Red Onions (pending; approval stays hidden until the farmer is verified) |
-| `buyer` | Priya Sharma | `buyer@agriconnect.test` | `9876500003` | `Buyer@12345` | Household buyer; Pune → Haveli |
+| `buyer` | Priya Sharma | `buyer@agriconnect.test` | `9876500003` | `Buyer@12345` | Household buyer; Pune → Haveli; address `Baner, Pune, Maharashtra`; has the 2 seeded demo orders `AC-DEMO-1001` (pending) and `AC-DEMO-1002` (delivered) |
 | `equipment_owner` | Mahesh Shinde | `equipment@agriconnect.test` | `9876500004` | `Equipment@12345` | Business **Shinde Krishi Seva** (Haveli, Pune; contact `9876500004`); owns the 4 seeded equipment listings and receives the 2 seeded booking requests |
 
 Seeded demo produce listings (`DemoUserSeeder`):
 
 | Listing | Category | Farm | Unit | Price | Stock | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Organic Bananas | Fruits | Sahyadri Fruit Orchard (Ramesh) | kg | ₹45.00 | 250 | approved (public) |
-| Alphonso Mangoes | Fruits | Sahyadri Fruit Orchard (Ramesh) | dozen | ₹650.00 | 80 | approved (public) |
+| Organic Bananas | Fruits | Sahyadri Fruit Orchard (Ramesh) | kg | ₹45.00 | 244 (250 minus 6 reserved by `AC-DEMO-1001`) | approved (public) |
+| Alphonso Mangoes | Fruits | Sahyadri Fruit Orchard (Ramesh) | dozen | ₹650.00 | 78 (80 minus 2 sold in `AC-DEMO-1002`) | approved (public) |
 | Fresh Cow Milk | Dairy & Farm Products | Patil Organic Farm (Ramesh) | litre | ₹55.00 | 120 | pending |
 | Nashik Red Onions | Vegetables | Jadhav Natural Farm (Sunita) | kg | ₹28.00 | 500 | pending |
 
@@ -255,7 +273,14 @@ Seeded demo rental bookings (`DemoUserSeeder`, both requested by the approved fa
 | 1 | Mahindra 575 DI Tractor | today + 5 → today + 7 | 3 | `requested` ("Awaiting response") | Note: `Need the tractor for deep ploughing before the next sowing cycle.` |
 | 2 | Kubota DC-70 Combine Harvester | today + 12 → today + 13 | 2 | `approved` | Renter note: `Harvesting paddy on the two-acre plot behind the orchard.`; owner response: `Please collect the harvester from our Haveli yard by 8 AM on the start date.` |
 
-Seeded demo produce/equipment listings and demo bookings carry no images; owners upload photos from their respective workspace. The seeded equipment owner is an ordinary account created by the seeder — real owners can self-register from `/register`.
+Seeded demo produce orders (`DemoUserSeeder`, both placed by buyer Priya Sharma with farmer Ramesh Patil; delivery to Priya's seeded address in Agalambe, Haveli, Pune):
+
+| Order number | Items | Payment | Total | Status | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `AC-DEMO-1001` | 6 kg Organic Bananas | `pay_on_pickup` ("Pay on pickup"), payment pending | ₹270.00 | `pending` ("Awaiting farmer") | Note: `Please pack the bananas in a jute bag if possible.`; stock is already reserved from the bananas listing |
+| `AC-DEMO-1002` | 2 dozen Alphonso Mangoes | `cash_on_delivery` ("Cash on delivery"), paid | ₹1,300.00 | `delivered` | Placed 4 days before seeding, confirmed 1 hour later and delivered 3 days before seeding |
+
+Seeded demo produce/equipment listings, demo orders and demo bookings carry no images; owners upload photos from their respective workspace. The seeded equipment owner is an ordinary account created by the seeder — real owners can self-register from `/register`.
 
 You can sign in with either the email address or the 10-digit mobile number. The demo seeder assigns each farmer the first village alphabetically in their taluka (Agalambe in Haveli for Ramesh, Ahiwantwadi in Dindori for Sunita) and uses Agalambe (Haveli) as the equipment owner's service village, so the State → District → Taluka → Village hierarchy is valid. If you seed only a subset of districts, keep both `Pune` and `Nashik`.
 
@@ -320,6 +345,7 @@ Tests always use `LOCATION_SEED_DISTRICTS=Pune,Nashik` and `LOCATION_SEED_VILLAG
 - **Marketplace visibility:** a produce listing is public only when its status is `approved`, `available_quantity > 0`, its farmer profile is `approved` and its category is active. Non-visible listings return `404` on public endpoints. `rejection_reason` and `rejected_at` are included only for the owning farmer or a `super_admin`.
 - **Equipment visibility:** an equipment listing is public only when its status is `approved`, `is_available` is `true`, its owner account is active and its equipment category is active. Non-visible listings return `404` on public endpoints. `rejection_reason` and `rejected_at` are included only for the owning equipment owner or a `super_admin`; the public catalog exposes the owner's business name, description, contact number, location and user summary (name, email, mobile, avatar) so farmers can arrange the rental.
 - **Rental requests:** only farmers (`farmer` role + `equipment.book`) can request rentals, and a user cannot book equipment they own; only publicly visible equipment can be requested. `start_date` must be today or later and `end_date` on or after `start_date`; overlapping `requested` or `approved` bookings for the same equipment block the dates (`422`). Only the equipment owner can approve, reject or complete bookings on their own listings (approval re-checks date conflicts, rejection requires a response note of 5–500 chars, completion requires `approved` status). Only the requesting farmer can cancel their own `requested` or `approved` booking. Rejected, cancelled, completed and unapproved requests cannot jump to invalid states. No payments or refunds are processed in Phase 3.
+- **Produce orders & stock:** the cart and buyer order routes require role `buyer` + `orders.place`; a buyer only ever sees or changes their own cart and orders. Farmer order routes require role `farmer` + `orders.fulfill` and are scoped to that farmer's own profile; admin order routes require `orders.view` and are read-only. Adding to cart never reserves stock — stock is reserved atomically at checkout, with the whole checkout failing (`422`) if any line became unavailable or exceeds stock. Each order is placed for one farmer; a cart spanning several farmers creates separate orders, one per farmer. Only `pending` orders can be confirmed or rejected and only `confirmed` orders can be delivered; rejected/cancelled/delivered states cannot move to invalid transitions. Stock is restored when an order is rejected or cancelled (listings deleted after checkout are skipped because order items keep snapshots). The farmer's reject reason is required (5–500 chars). Payment is offline only (`cash_on_delivery` / `pay_on_pickup`); marking a confirmed order delivered records `payment_status = paid`, but AgriConnect does not process or verify payments.
 
 ---
 
@@ -329,10 +355,10 @@ Tests always use `LOCATION_SEED_DISTRICTS=Pune,Nashik` and `LOCATION_SEED_VILLAG
 | --- | --- | --- |
 | Public | `/`, `/farmers`, `/farmers/:id` (profile ID), `/marketplace`, `/marketplace/:id` (produce listing ID), `/equipment`, `/equipment/:id` (equipment listing ID), `/forbidden`, catch-all `NotFound` | Everyone |
 | Auth | `/login`, `/register` (farmer, buyer or equipment owner tabs), `/forgot-password`, `/reset-password` | Guests only; signed-in users are redirected to their dashboard |
-| Farmer | `/farmer`, `/farmer/farms`, `/farmer/produce`, `/farmer/rentals` (requires `equipment.book`), `/farmer/profile`, `/farmer/account` | Role `farmer` |
-| Buyer | `/buyer`, `/buyer/profile`, `/buyer/account` | Role `buyer` |
+| Farmer | `/farmer`, `/farmer/farms`, `/farmer/produce`, `/farmer/rentals` (requires `equipment.book`), `/farmer/orders` (requires `orders.fulfill`), `/farmer/profile`, `/farmer/account` | Role `farmer` |
+| Buyer | `/buyer`, `/buyer/cart`, `/buyer/checkout`, `/buyer/orders`, `/buyer/orders/:id` (order ID), `/buyer/profile`, `/buyer/account` | Role `buyer` (cart/checkout/orders also require `orders.place`) |
 | Equipment owner | `/equipment-owner`, `/equipment-owner/equipment`, `/equipment-owner/bookings`, `/equipment-owner/profile`, `/equipment-owner/account` | Role `equipment_owner` |
-| Super admin | `/admin`, `/admin/farmers`, `/admin/produce`, `/admin/equipment` (requires `equipment.review`), `/admin/users`, `/admin/activity-logs`, `/admin/account` | Role `super_admin` |
+| Super admin | `/admin`, `/admin/farmers`, `/admin/produce`, `/admin/equipment` (requires `equipment.review`), `/admin/orders` (requires `orders.view`), `/admin/users`, `/admin/activity-logs`, `/admin/account` | Role `super_admin` |
 
 Route guard behaviour (`frontend/src/router/index.js`):
 
@@ -344,11 +370,12 @@ Route guard behaviour (`frontend/src/router/index.js`):
 Other frontend notes:
 
 - Every view displays loading, empty and error states for API-driven content; forms surface server validation errors inline.
-- `src/services/` contains one module per API domain (`auth`, `profile`, `farm`, `farmer`, `location`, `produce`, `equipment`, `equipmentOwner`, `rental`, `admin`) over a shared Axios instance in `src/services/api.js`.
-- Pinia stores: `auth` (session, roles, permissions, equipment owner profile, dashboard path, `hasPermission` with `super_admin` bypass) and `location` (cached, de-duplicated cascading State → District → Taluka → Village lookups).
+- `src/services/` contains one module per API domain (`auth`, `profile`, `farm`, `farmer`, `location`, `produce`, `equipment`, `equipmentOwner`, `rental`, `cart`, `order`, `admin`) over a shared Axios instance in `src/services/api.js`.
+- Pinia stores: `auth` (session, roles, permissions, equipment owner profile, dashboard path, `hasPermission` with `super_admin` bypass), `location` (cached, de-duplicated cascading State → District → Taluka → Village lookups) and `cart` (buyer cart items/summary, `count` = `summary.line_count`, `canCheckout`, add/update/remove/clear, reset on logout).
 - Phase 2 views: `views/public/MarketplaceView.vue`, `views/public/ProduceDetailView.vue`, `views/farmer/FarmerProduceView.vue`, `views/admin/AdminProduceView.vue`; reusable cards in `components/produce/` (`ProduceCard`, `ManageProduceCard`). The public marketplace keeps filters and page in the URL query string, and the admin moderation view does the same for tab/search/category/page.
 - Phase 3 views: `views/public/EquipmentMarketplaceView.vue`, `views/public/EquipmentDetailView.vue`, `views/farmer/FarmerRentalsView.vue`, `views/equipment/EquipmentOwnerDashboardView.vue`, `views/equipment/EquipmentOwnerEquipmentView.vue`, `views/equipment/EquipmentOwnerBookingsView.vue`, `views/equipment/EquipmentOwnerProfileView.vue`, `views/admin/AdminEquipmentView.vue`; reusable cards in `components/equipment/` (`EquipmentCard`, `ManageEquipmentCard`). The public equipment catalog keeps search/category/district/availability dates/sort/page in the URL query string (state selection narrows the district options); the rental request dialog prefills `start_date` = tomorrow and `end_date` = day after tomorrow and shows per-day totals and field errors inline; the admin equipment moderation view syncs tab/search/category/page to the query string.
 - Navigation: the public header and footer link to **Equipment rental** and **Register as an equipment owner**; the dashboard sidebar adds **Equipment rentals** for farmers, **My equipment** and **Booking requests** for equipment owners, and **Equipment moderation** for admins.
+- Phase 4 views: `views/buyer/CartView.vue`, `views/buyer/CheckoutView.vue`, `views/buyer/BuyerOrdersView.vue`, `views/buyer/BuyerOrderDetailView.vue`, `views/farmer/FarmerOrdersView.vue`, `views/admin/AdminOrdersView.vue`; reusable cart line card in `components/cart/CartItemCard.vue`. The public produce detail page shows an ordering panel (quantity, estimated total, **Add to cart**, **View cart (n)**) for buyers, a "Sign in to order" CTA with redirect back to the listing for guests, and role-specific notes for non-buyers (e.g. "Only buyer accounts can place produce orders"). The public header shows a cart icon with line count for buyers; the dashboard sidebar adds **My cart** (badge) and **My orders** for buyers, **Produce orders** for farmers and admins. Checkout groups the cart by farmer, validates location and contact inline, and routes single-order checkouts to `/buyer/orders/:id` or multi-farmer checkouts to `/buyer/orders`. Order lists keep status tabs and search (admin) in the URL query string.
 - Timestamps from the API are ISO-8601 with offset; UI formatting uses `src/utils/format.js` (including `formatDay` for `Y-m-d` booking dates so they are not timezone-shifted).
 
 ---
@@ -365,11 +392,12 @@ php artisan test
 ```
 
 - Uses the `testing` environment from `phpunit.xml` (`agriconnect_testing`, array cache/session, array mail, location seeding limited to Pune and Nashik with 2 villages per taluka).
-- **Last run (2026-12-19, after Phase 3): 132 tests passed, 1,504 assertions** (`php artisan test`; `composer test` runs `php artisan config:clear` first, and both were green).
+- **Last run (2026-12-20, after Phase 4): 145 tests passed, 1,988 assertions** (`php artisan test`; `composer test` runs `php artisan config:clear` first).
 - Phase 1 coverage: registration validation and transactional profile/first-farm creation, login and inactive-account handling, role and permission middleware, locations, public directory visibility, farms CRUD and image rules, primary-farm behaviour, account and profile updates, password change, password reset and token revocation, admin approvals/rejections, user status changes with token revocation, dashboard stats, activity-log filtering, and `super_admin` bypass.
 - Phase 2 coverage: `ProduceCatalogTest` (category list/counts, public listing visibility and filters/search/sort/pagination, detail 404s and hidden review fields), `FarmerProduceTest` (ownership, validation, status lifecycle/resubmission, image upload/removal/5-image limit/file cleanup, delete), and `Admin/AdminProduceModerationTest` (moderation tabs/search/category/per_page, approve/reject validation, hidden approved listings, audit logs, dashboard counters).
 - Phase 3 coverage: `EquipmentCatalogTest` (categories and visible counts, public catalog search/category/district/taluka/availability-window/sort/pagination, detail 404s and hidden review fields), `EquipmentOwnerListingTest` (equipment-owner self-registration, profile update, ownership, listing validation, status lifecycle/resubmission, image upload/removal/5-image limit/file cleanup, delete), `EquipmentBookingTest` (farmer request validation, visibility/own-equipment/date-overlap rules, inclusive day count, owner approve/reject/complete transitions and response-note rules, re-checked conflicts on approval, farmer cancel rules, audit logs, RBAC), and `Admin/AdminEquipmentModerationTest` (moderation tabs/search/category/per_page, approve/reject validation, hidden approvals for unavailable equipment or inactive owners, audit logs, dashboard counters).
 - `composer test` runs `php artisan config:clear` and then `php artisan test` as well.
+- Phase 4 coverage: `CartTest` (cart add/update/remove with live totals, stock/availability/own-produce validation, buyer role + ownership scoping, unavailable lines when stock drops) and `OrderTest` (checkout splitting per farmer with atomic stock reservation and cart clearing, checkout payload/empty-cart/stock validation, buyer order scoping and status filters, buyer cancellation with stock restoration, farmer confirm/deliver, farmer reject with required reason and stock restoration, farmer scoping and role protection, admin order listing/filter/search/detail and dashboard order counters, permission checks beyond role names).
 - Ensure the test suite does not point at your development database: `phpunit.xml` fixes `DB_DATABASE=agriconnect_testing`.
 
 ### Frontend build
@@ -379,9 +407,9 @@ cd frontend
 npm run build
 ```
 
-- Verified passing after Phase 3 on 2026-12-19 (exit code 0, Vite production bundle in `frontend/dist/`). Vite prints its non-blocking "some chunks are larger than 500 kB" advisory on the main entry bundle; the build still succeeds, and code-splitting can be tuned later. There is no separate frontend unit-test suite in this phase; UI behaviour was verified by browser smoke tests below.
+- Verified passing after Phase 4 on 2026-12-20 (exit code 0, Vite production bundle in `frontend/dist/`). Vite prints its non-blocking "some chunks are larger than 500 kB" advisory on the main entry bundle; the build still succeeds, and code-splitting can be tuned later. There is no separate frontend unit-test suite in this phase; UI behaviour was verified by browser smoke tests below.
 
-### Live smoke checks performed on 2026-12-18 (Phases 1–2) and 2026-12-19 (Phase 3)
+### Live smoke checks performed on 2026-12-18 (Phases 1–2), 2026-12-19 (Phase 3) and 2026-12-20 (Phase 4)
 
 The smoke harnesses were throwaway scripts kept outside the repository (not part of the app or test suite), run against `php artisan serve` on `127.0.0.1:8000` with the seeded dev database and Vite dev server on `localhost:5173`.
 
@@ -404,6 +432,13 @@ After the final Phase 2 smoke run, the development database was reset with `php 
 
 After the final Phase 3 smoke run, the development database was reset with `php artisan migrate:fresh --seed`, the cache was cleared, and uploaded equipment images, logs, smoke tokens, smoke users/listings/bookings and temporary browser profiles were removed. The dev database was left at the clean seeded baseline: 5 users, 2 farmer profiles (1 approved, 1 pending), 1 buyer profile, 1 equipment owner profile, 3 farms, 8 product categories, 4 produce listings (2 approved, 2 pending), 9 equipment categories, 4 equipment listings (2 approved, 1 pending, 1 rejected), 2 equipment bookings (1 requested, 1 approved), 0 farm/produce/equipment images, 0 activity logs, 0 tokens; locations 1 / 36 / 358 / 44,810.
 
+**Phase 4 (run after all Phase 4 backend and frontend changes):**
+
+7. **Cart & orders API smoke: 166/166 checks passed.** Covered auth and RBAC on buyer, farmer and admin order routes, the seeded baseline (including `AC-DEMO-1001` / `AC-DEMO-1002`), cart lifecycle (add, sum existing lines, update, remove, clear, validation, availability changes, buyer isolation), single-farmer and multi-farmer split checkout with per-order stock reservation and cart clearing, farmer confirmation, delivery (recording `paid`) and rejection with a required reason, buyer cancellation, stock restoration on reject/cancel, admin order listing/filtering/searching/pagination/detail/404, dashboard order statistics, `order.*` activity logs, and public stock consistency after checkout.
+8. **Cart & orders headless Chrome UI smoke (CDP): 93/93 checks passed.** Covered guest produce-detail CTAs and login redirect, buyer cart add/update/remove/clear, prefilled checkout with COD / pay-on-pickup and notes, single-farmer order detail and order list, cancelling pending and delivered-order protection, a second order rejected by the farmer with inline reason validation and reason display, a split-farmer checkout creating two orders with a toast, farmer dashboard/sidebar, status tabs, confirm, deliver and reject, admin dashboard order stats (pending, confirmed, delivered, rejected, cancelled, total order value and total orders), admin order tabs/search/detail/rejection dialog, role guards for farmer/admin/equipment-owner access, the non-buyer note and hidden cart icon, and final public stock consistency (bananas 244 kg, onions 495 kg). **No console or page errors and 0 HTTP responses ≥ 400.**
+
+After the final Phase 4 smoke run, the development database was reset with `php artisan migrate:fresh --seed`, the cache was cleared, and uploaded files, logs, smoke tokens, smoke users/listings/orders and temporary browser profiles were removed. The dev database was left at the clean seeded baseline: 5 users (1 super admin, 2 farmers, 1 buyer, 1 equipment owner), 2 farmer profiles (1 approved, 1 pending), 1 buyer profile, 1 equipment owner profile, 3 farms, 8 product categories, 4 produce listings (2 approved, 2 pending), 9 equipment categories, 4 equipment listings (2 approved, 1 pending, 1 rejected), 2 equipment bookings, 2 produce orders (`AC-DEMO-1001` pending, `AC-DEMO-1002` delivered) with 2 order items, 0 farm/produce/equipment images, 0 activity logs, 0 tokens; stock baseline bananas 244 kg, mangoes 78 dozen, pending milk 120 litre, pending onions 500 kg; locations 1 / 36 / 358 / 44,810.
+
 ### Resetting your local database
 
 ```powershell
@@ -422,7 +457,7 @@ Remove-Item -Force storage\logs\laravel.log -ErrorAction SilentlyContinue
 
 - **`Local-wamper`** is a Phase 1 shell and was not modified — see [Runtime note](#runtime-note-local-wamper).
 - **`laravel/boost`:** `backend/AGENTS.md` (Laravel scaffold guidance) asks for `composer require laravel/boost --dev` and `php artisan boost:install`. That has been intentionally skipped so far pending request; run those two commands later if you want Boost's MCP tools and generated guidelines.
-- **Future modules:** cart/orders, payments/payouts, messaging/community and notifications are not implemented. Produce listings, categories, the public marketplace and admin produce moderation are implemented in Phase 2; the equipment rental catalog, equipment-owner workspace, farmer rental requests, booking workflow and admin equipment moderation are implemented in Phase 3 **without online payments** — rental requests and approvals only coordinate handover between the farmer and the equipment owner. Permissions `locations.manage` and `settings.manage` exist in the RBAC seed for future admin tools but no endpoint uses them yet.
+- **Future modules:** online payments/payouts, messaging/community and notifications are not implemented. Produce listings, categories, the public marketplace and admin produce moderation are implemented in Phase 2; the equipment rental catalog, equipment-owner workspace, farmer rental requests, booking workflow and admin equipment moderation are implemented in Phase 3 **without online payments** — rental requests and approvals only coordinate handover between the farmer and the equipment owner. Phase 4 implements the buyer cart, per-farmer checkout, stock reservation/restoration, farmer order fulfilment, buyer cancellation and admin order oversight **without online payments** — orders are paid offline by cash on delivery or pay on pickup. Permissions `locations.manage` and `settings.manage` exist in the RBAC seed for future admin tools but no endpoint uses them yet.
 - **Email:** local development logs reset links instead of sending mail; configure SMTP (and a queue worker if you queue mail) for real delivery.
 - **Role management:** multi-role support exists in the schema and guards (`UserResource.roles`, role priority), but there is no API/UI for assigning additional roles to an existing user yet.
 - **Contract detail:** multipart updates use `POST` + `_method=PUT`; account, farm, produce listing and equipment listing updates follow this pattern. See [`docs/API.md`](docs/API.md) for every payload, response field, error message and limit.

@@ -8,6 +8,9 @@ use App\Enums\FarmingType;
 use App\Enums\IrrigationType;
 use App\Enums\LandUnit;
 use App\Enums\ListingStatus;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Enums\ProduceUnit;
 use App\Enums\VerificationStatus;
 use App\Models\District;
@@ -17,7 +20,9 @@ use App\Models\EquipmentListing;
 use App\Models\EquipmentOwnerProfile;
 use App\Models\Farm;
 use App\Models\FarmerProfile;
+use App\Models\Order;
 use App\Models\ProductCategory;
+use App\Models\ProduceListing;
 use App\Models\Role;
 use App\Models\Taluka;
 use App\Models\User;
@@ -96,7 +101,7 @@ class DemoUserSeeder extends Seeder
         );
 
         // Demo produce listings: two approved (public), one waiting for review.
-        $this->seedListing($farmerProfile, $orchard, 'fruits', [
+        $bananas = $this->seedListing($farmerProfile, $orchard, 'fruits', [
             'title' => 'Organic Bananas',
             'description' => 'Naturally ripened organic bananas grown at Sahyadri Fruit Orchard without chemical ripening agents.',
             'unit' => ProduceUnit::Kg,
@@ -105,7 +110,7 @@ class DemoUserSeeder extends Seeder
             'status' => ListingStatus::Approved,
         ], $admin);
 
-        $this->seedListing($farmerProfile, $orchard, 'fruits', [
+        $mangoes = $this->seedListing($farmerProfile, $orchard, 'fruits', [
             'title' => 'Alphonso Mangoes',
             'description' => 'Hand-picked, fibreless Alphonso mangoes from our orchard, packed the same day they are harvested.',
             'unit' => ProduceUnit::Dozen,
@@ -187,6 +192,8 @@ class DemoUserSeeder extends Seeder
             'address' => 'Baner, Pune, Maharashtra',
             'buyer_type' => BuyerType::Household,
         ]);
+
+        $this->seedDemoOrders($buyer, $farmerProfile, $bananas, $mangoes, $pune);
 
         // Equipment owner with a service profile, listings and sample bookings.
         $owner = $this->upsertUser(
@@ -318,6 +325,81 @@ class DemoUserSeeder extends Seeder
     }
 
     /**
+     * Sample buyer orders: one awaiting farmer confirmation and one delivered
+     * and paid. Stock is reduced to keep listing quantities consistent.
+     *
+     * @param  array{state_id: int, district_id: int, taluka_id: int, village_id: int}  $location
+     */
+    private function seedDemoOrders(
+        User $buyer,
+        FarmerProfile $profile,
+        ProduceListing $bananas,
+        ProduceListing $mangoes,
+        array $location
+    ): void {
+        if ($buyer->buyerOrders()->exists()) {
+            return;
+        }
+
+        $delivery = [
+            'buyer_id' => $buyer->id,
+            'farmer_profile_id' => $profile->id,
+            'recipient_name' => 'Priya Sharma',
+            'contact_number' => '9876500003',
+            'delivery_address' => 'Flat 402, Green Meadows, Baner, Pune, Maharashtra',
+            'state_id' => $location['state_id'],
+            'district_id' => $location['district_id'],
+            'taluka_id' => $location['taluka_id'],
+            'village_id' => $location['village_id'],
+        ];
+
+        $pending = Order::query()->create(array_merge($delivery, [
+            'order_number' => 'AC-DEMO-1001',
+            'status' => OrderStatus::Pending,
+            'payment_method' => PaymentMethod::PayOnPickup,
+            'payment_status' => PaymentStatus::Pending,
+            'subtotal' => 270,
+            'total_amount' => 270,
+            'notes' => 'Please pack the bananas in a jute bag if possible.',
+            'placed_at' => now()->subHours(5),
+        ]));
+
+        $pending->items()->create([
+            'produce_listing_id' => $bananas->id,
+            'title' => $bananas->title,
+            'unit' => $bananas->unit->value,
+            'unit_price' => 45,
+            'quantity' => 6,
+            'line_total' => 270,
+        ]);
+
+        $bananas->update(['available_quantity' => round((float) $bananas->available_quantity - 6, 2)]);
+
+        $delivered = Order::query()->create(array_merge($delivery, [
+            'order_number' => 'AC-DEMO-1002',
+            'status' => OrderStatus::Delivered,
+            'payment_method' => PaymentMethod::CashOnDelivery,
+            'payment_status' => PaymentStatus::Paid,
+            'subtotal' => 1300,
+            'total_amount' => 1300,
+            'placed_at' => now()->subDays(4),
+            'confirmed_at' => now()->subDays(4)->addHour(),
+            'delivered_at' => now()->subDays(3),
+        ]));
+
+        $delivered->items()->create([
+            'produce_listing_id' => $mangoes->id,
+            'title' => $mangoes->title,
+            'unit' => $mangoes->unit->value,
+            'unit_price' => 650,
+            'quantity' => 2,
+            'line_total' => 1300,
+        ]);
+
+        $mangoes->update(['available_quantity' => round((float) $mangoes->available_quantity - 2, 2)]);
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      */
     private function seedListing(
@@ -326,13 +408,13 @@ class DemoUserSeeder extends Seeder
         string $categorySlug,
         array $attributes,
         ?User $reviewer
-    ): void {
+    ): ProduceListing {
         $category = ProductCategory::query()->where('slug', $categorySlug)->firstOrFail();
         $status = $attributes['status'] instanceof ListingStatus
             ? $attributes['status']
             : ListingStatus::Pending;
 
-        $profile->produceListings()->updateOrCreate(
+        return $profile->produceListings()->updateOrCreate(
             ['farm_id' => $farm->id, 'title' => $attributes['title']],
             array_merge([
                 'product_category_id' => $category->id,

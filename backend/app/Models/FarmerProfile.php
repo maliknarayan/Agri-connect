@@ -101,6 +101,14 @@ class FarmerProfile extends Model
     }
 
     /**
+     * @return HasMany<Order, $this>
+     */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
+    /**
      * @param  Builder<FarmerProfile>  $query
      */
     public function scopeApproved(Builder $query): void

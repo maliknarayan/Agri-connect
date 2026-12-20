@@ -305,6 +305,27 @@ abstract class FoundationTestCase extends TestCase
     }
 
     /**
+     * Valid checkout payload for a buyer order.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    protected function checkoutPayload(array $overrides = []): array
+    {
+        return array_merge([
+            'recipient_name' => 'Buyer Customer',
+            'contact_number' => '9823456789',
+            'delivery_address' => 'Flat 402, Green Meadows, Baner, Pune',
+            'payment_method' => 'cash_on_delivery',
+            'notes' => 'Please deliver in the morning.',
+            'state_id' => $this->pune['state_id'],
+            'district_id' => $this->pune['district_id'],
+            'taluka_id' => $this->pune['taluka_id'],
+            'village_id' => $this->pune['village_id'],
+        ], $overrides);
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      */
     protected function createEquipmentListing(EquipmentOwnerProfile $profile, array $attributes = []): EquipmentListing

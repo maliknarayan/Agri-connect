@@ -1,34 +1,45 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { useToast } from 'primevue/usetoast'
 import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
   ImageOff,
   IndianRupee,
+  LogIn,
   MapPin,
   Package,
+  ShoppingCart,
   Sprout,
   Tag,
   UserRound,
 } from '@lucide/vue'
 import Button from 'primevue/button'
+import InputNumber from 'primevue/inputnumber'
 import Skeleton from 'primevue/skeleton'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import { getProduce } from '@/services/produce.service'
+import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 import { PRODUCE_UNITS } from '@/utils/constants'
-import { getApiError } from '@/utils/errors'
+import { fieldError, getApiError } from '@/utils/errors'
 import { formatPrice, formatQuantity, locationSummary } from '@/utils/format'
 
 const route = useRoute()
+const toast = useToast()
+const auth = useAuthStore()
+const cart = useCartStore()
 
 const listing = ref(null)
 const loading = ref(true)
 const error = ref('')
 const errorStatus = ref(null)
 const activeImageIndex = ref(0)
+const quantity = ref(1)
+const adding = ref(false)
 
 const images = computed(() => listing.value?.images ?? [])
 const activeImage = computed(() => images.value[activeImageIndex.value] ?? images.value[0] ?? null)
@@ -50,11 +61,38 @@ const farmerPlace = computed(() => {
   return [locationSummary(location), location.state].filter(Boolean).join(', ') || 'Maharashtra'
 })
 
+const isBuyer = computed(
+  () => auth.isAuthenticated && auth.hasRole('buyer') && auth.hasPermission('orders.place'),
+)
+const isOwnListing = computed(
+  () => Boolean(auth.user && farmerProfile.value?.user_id === auth.user.id),
+)
+const availableQuantity = computed(() => Number(listing.value?.available_quantity ?? 0))
+const quantityNumber = computed(() =>
+  quantity.value === null || quantity.value === '' ? NaN : Number(quantity.value),
+)
+const quantityError = computed(() => {
+  if (!Number.isFinite(quantityNumber.value) || quantityNumber.value <= 0) {
+    return 'Enter a quantity greater than zero.'
+  }
+  if (quantityNumber.value > availableQuantity.value) {
+    return `Only ${formatQuantity(availableQuantity.value)} ${listing.value?.unit ?? ''} is available.`.replace(/\s+/g, ' ').trim()
+  }
+  return ''
+})
+const estimatedTotal = computed(() =>
+  Number.isFinite(quantityNumber.value) && quantityNumber.value > 0
+    ? quantityNumber.value * Number(listing.value?.price_per_unit ?? 0)
+    : 0,
+)
+const canAdd = computed(() => !adding.value && !quantityError.value && availableQuantity.value > 0)
+
 async function loadListing() {
   loading.value = true
   error.value = ''
   errorStatus.value = null
   activeImageIndex.value = 0
+  quantity.value = 1
 
   try {
     const { data } = await getProduce(route.params.id)
@@ -69,6 +107,37 @@ async function loadListing() {
         : apiError.message
   } finally {
     loading.value = false
+  }
+}
+
+async function addToCart() {
+  if (!canAdd.value || !listing.value) return
+  adding.value = true
+  try {
+    const response = await cart.addItem(listing.value.id, quantityNumber.value)
+    toast.add({
+      severity: 'success',
+      summary: 'Added to cart',
+      detail:
+        response.message ??
+        `${formatQuantity(quantityNumber.value)} ${listing.value.unit} of ${listing.value.title} added to your cart.`,
+      life: 3500,
+    })
+    quantity.value = 1
+  } catch (requestError) {
+    const apiError = getApiError(requestError, 'Unable to add this produce to your cart right now.')
+    toast.add({
+      severity: 'error',
+      summary: 'Could not add to cart',
+      detail:
+        fieldError(apiError.errors, 'quantity') ||
+        fieldError(apiError.errors, 'produce_listing_id') ||
+        apiError.message,
+      life: 4500,
+    })
+    if (apiError.status === 404 || apiError.status === 422) await loadListing()
+  } finally {
+    adding.value = false
   }
 }
 
@@ -262,10 +331,117 @@ watch(() => route.params.id, loadListing)
                 </div>
               </div>
 
-              <p class="mt-5 text-sm leading-relaxed text-muted">
-                AgriConnect does not take orders or payments on the platform yet. Reach out to the farmer
-                through their profile to confirm availability, grading and pickup or delivery.
-              </p>
+              <!-- Ordering panel -->
+              <div class="mt-5 border-t border-brand-50 pt-5">
+                <template v-if="isOwnListing">
+                  <p class="rounded-xl bg-cream px-3.5 py-3 text-sm leading-relaxed text-muted ring-1 ring-inset ring-brand-100/70">
+                    This is your own produce listing. Buyers can add it to their cart and place orders directly
+                    from this page.
+                  </p>
+                  <Button
+                    as="router-link"
+                    :to="{ name: 'farmer-orders' }"
+                    severity="secondary"
+                    outlined
+                    class="mt-3 w-full"
+                  >
+                    View incoming orders
+                    <ArrowRight :size="15" aria-hidden="true" />
+                  </Button>
+                </template>
+
+                <template v-else-if="isBuyer">
+                  <form novalidate @submit.prevent="addToCart">
+                    <label for="produce-order-quantity" class="field-label">
+                      Quantity
+                      <span class="font-normal text-muted">({{ unitShort }})</span>
+                    </label>
+                    <div class="flex flex-wrap items-start gap-2.5">
+                      <InputNumber
+                        input-id="produce-order-quantity"
+                        v-model="quantity"
+                        mode="decimal"
+                        :min="0.01"
+                        :max="Math.max(availableQuantity, 0.01)"
+                        :step="1"
+                        :max-fraction-digits="2"
+                        :use-grouping="false"
+                        :disabled="adding || availableQuantity <= 0"
+                        :invalid="Boolean(quantityError)"
+                        :aria-invalid="Boolean(quantityError) || undefined"
+                        class="!w-32"
+                        input-class="w-full"
+                      />
+                      <Button type="submit" :loading="adding" :disabled="!canAdd" class="flex-1 sm:flex-none">
+                        <ShoppingCart v-if="!adding" :size="16" aria-hidden="true" />
+                        Add to cart
+                      </Button>
+                    </div>
+                    <p v-if="quantityError" class="field-error" role="alert">{{ quantityError }}</p>
+                    <div
+                      v-else-if="estimatedTotal > 0"
+                      class="mt-2.5 flex items-center justify-between gap-3 rounded-xl bg-cream px-3.5 py-2.5 text-sm ring-1 ring-inset ring-brand-100/70"
+                    >
+                      <span class="text-muted">Estimated total</span>
+                      <span class="font-extrabold text-brand-800">{{ formatPrice(estimatedTotal) }}</span>
+                    </div>
+                  </form>
+
+                  <p class="mt-3 rounded-xl bg-cream px-3.5 py-3 text-xs leading-relaxed text-muted ring-1 ring-inset ring-brand-100/70">
+                    Add produce to your cart and place an order with the farmer. Pay the farmer directly in
+                    cash on delivery or pickup &mdash; AgriConnect does not collect online payments.
+                  </p>
+
+                  <Button
+                    as="router-link"
+                    :to="{ name: 'buyer-cart' }"
+                    severity="secondary"
+                    outlined
+                    size="small"
+                    class="mt-3 w-full"
+                  >
+                    <ShoppingCart :size="15" aria-hidden="true" />
+                    View cart{{ cart.count ? ` (${cart.count})` : '' }}
+                  </Button>
+                </template>
+
+                <template v-else-if="!auth.isAuthenticated">
+                  <p class="text-sm leading-relaxed text-muted">
+                    Sign in with a buyer account to add this produce to your cart and place an order with the
+                    farmer.
+                  </p>
+                  <div class="mt-3 flex flex-col gap-2.5">
+                    <Button
+                      as="router-link"
+                      :to="{ name: 'login', query: { redirect: route.fullPath } }"
+                      class="w-full"
+                    >
+                      <LogIn :size="16" aria-hidden="true" />
+                      Sign in to order
+                    </Button>
+                    <Button
+                      as="router-link"
+                      :to="{ name: 'register', query: { role: 'buyer' } }"
+                      severity="secondary"
+                      outlined
+                      class="w-full"
+                    >
+                      Create a buyer account
+                    </Button>
+                  </div>
+                  <p class="mt-3 text-xs leading-relaxed text-muted">
+                    Payment is settled directly with the farmer &mdash; cash on delivery or pickup. No online
+                    payment is collected on AgriConnect.
+                  </p>
+                </template>
+
+                <template v-else>
+                  <p class="rounded-xl bg-cream px-3.5 py-3 text-sm leading-relaxed text-muted ring-1 ring-inset ring-brand-100/70">
+                    Only buyer accounts can place produce orders. Sign in with a buyer account to add this
+                    produce to a cart, or reach the farmer through their profile.
+                  </p>
+                </template>
+              </div>
             </article>
 
             <!-- Farmer and farm -->

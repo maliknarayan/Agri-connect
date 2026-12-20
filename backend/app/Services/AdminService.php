@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Enums\ListingStatus;
+use App\Enums\OrderStatus;
 use App\Enums\VerificationStatus;
 use App\Models\EquipmentListing;
 use App\Models\FarmerProfile;
+use App\Models\Order;
 use App\Models\ProduceListing;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -61,6 +63,15 @@ class AdminService
                 'approved_equipment_listings' => EquipmentListing::query()->where('status', ListingStatus::Approved->value)->count(),
                 'rejected_equipment_listings' => EquipmentListing::query()->where('status', ListingStatus::Rejected->value)->count(),
                 'total_equipment_listings' => EquipmentListing::query()->count(),
+                'total_orders' => Order::query()->count(),
+                'pending_orders' => Order::query()->where('status', OrderStatus::Pending->value)->count(),
+                'confirmed_orders' => Order::query()->where('status', OrderStatus::Confirmed->value)->count(),
+                'delivered_orders' => Order::query()->where('status', OrderStatus::Delivered->value)->count(),
+                'rejected_orders' => Order::query()->where('status', OrderStatus::Rejected->value)->count(),
+                'cancelled_orders' => Order::query()->where('status', OrderStatus::Cancelled->value)->count(),
+                'total_order_value' => (float) Order::query()
+                    ->whereNotIn('status', [OrderStatus::Rejected->value, OrderStatus::Cancelled->value])
+                    ->sum('total_amount'),
             ],
             'monthly_registrations' => $monthly,
             'recent_registrations' => $recentRegistrations,
@@ -237,6 +248,50 @@ class AdminService
         });
 
         return $profile->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, Order>
+     */
+    public function orders(array $filters): LengthAwarePaginator
+    {
+        $status = (string) ($filters['status'] ?? '');
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        return Order::query()
+            ->with([
+                'buyer',
+                'farmerProfile.user',
+                'farmerProfile.state',
+                'farmerProfile.district',
+                'farmerProfile.taluka',
+                'farmerProfile.village',
+                'state',
+                'district',
+                'taluka',
+                'village',
+                'items',
+            ])
+            ->when(
+                in_array($status, array_column(OrderStatus::cases(), 'value'), true),
+                fn (Builder $query) => $query->where('status', $status)
+            )
+            ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $inner) use ($search) {
+                $inner->where('order_number', 'like', "%{$search}%")
+                    ->orWhere('recipient_name', 'like', "%{$search}%")
+                    ->orWhere('contact_number', 'like', "%{$search}%")
+                    ->orWhereHas('buyer', fn (Builder $buyer) => $buyer
+                        ->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%"))
+                    ->orWhereHas('farmerProfile.user', fn (Builder $farmer) => $farmer
+                        ->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%"));
+            }))
+            ->orderByDesc('placed_at')
+            ->orderByDesc('id')
+            ->paginate(min(max((int) ($filters['per_page'] ?? 12), 5), 50))
+            ->withQueryString();
     }
 
     /**

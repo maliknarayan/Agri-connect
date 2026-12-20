@@ -1,12 +1,14 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { LayoutDashboard, LogIn, Menu, UserPlus, X } from '@lucide/vue'
+import { LayoutDashboard, LogIn, Menu, ShoppingCart, UserPlus, X } from '@lucide/vue'
 import Button from 'primevue/button'
 import AppLogo from '@/components/common/AppLogo.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 
 const auth = useAuthStore()
+const cart = useCartStore()
 const route = useRoute()
 const mobileOpen = ref(false)
 const year = new Date().getFullYear()
@@ -17,6 +19,18 @@ const links = [
   { name: 'equipment', label: 'Equipment rental' },
   { name: 'farmers', label: 'Find farmers' },
 ]
+
+watch(
+  () => [auth.user?.id, auth.roles.join(',')],
+  ([userId]) => {
+    if (userId && auth.hasRole('buyer')) {
+      cart.fetchCart().catch(() => {})
+    } else if (!userId) {
+      cart.reset()
+    }
+  },
+  { immediate: true },
+)
 
 watch(
   () => route.fullPath,
@@ -59,6 +73,21 @@ watch(
 
         <div class="hidden items-center gap-2.5 md:flex">
           <template v-if="auth.isAuthenticated">
+            <RouterLink
+              v-if="auth.hasRole('buyer')"
+              :to="{ name: 'buyer-cart' }"
+              class="relative grid h-9 w-9 place-items-center rounded-xl border border-brand-100 bg-white text-brand-800 transition hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+              :aria-label="cart.count ? `Cart, ${cart.count} ${cart.count === 1 ? 'item' : 'items'}` : 'Cart'"
+            >
+              <ShoppingCart :size="17" aria-hidden="true" />
+              <span
+                v-if="cart.count"
+                class="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-harvest-600 px-1 text-[10px] font-bold text-white ring-2 ring-cream"
+                aria-hidden="true"
+              >
+                {{ cart.count > 99 ? '99+' : cart.count }}
+              </span>
+            </RouterLink>
             <Button as="router-link" :to="auth.dashboardPath" size="small">
               <LayoutDashboard :size="15" aria-hidden="true" />
               Dashboard
@@ -106,6 +135,17 @@ watch(
           </RouterLink>
 
           <div class="mt-3 flex flex-col gap-2 border-t border-brand-100 pt-4">
+            <Button
+              v-if="auth.isAuthenticated && auth.hasRole('buyer')"
+              as="router-link"
+              :to="{ name: 'buyer-cart' }"
+              severity="secondary"
+              outlined
+              class="w-full"
+            >
+              <ShoppingCart :size="16" aria-hidden="true" />
+              My cart{{ cart.count ? ` (${cart.count})` : '' }}
+            </Button>
             <Button v-if="auth.isAuthenticated" as="router-link" :to="auth.dashboardPath" class="w-full">
               <LayoutDashboard :size="16" aria-hidden="true" />
               Go to dashboard

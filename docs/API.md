@@ -1,6 +1,6 @@
 # AgriConnect API Reference
 
-Phase 1 (Foundation), Phase 2 (Produce Marketplace Core) and Phase 3 (Equipment Rental Core) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
+Phase 1 (Foundation), Phase 2 (Produce Marketplace Core), Phase 3 (Equipment Rental Core) and Phase 4 (Cart, Checkout & Produce Orders) REST API built with Laravel 13 and Laravel Sanctum (personal access tokens).
 
 - **Base URL (local):** `http://localhost:8000/api`
 - **Request/response format:** JSON (UTF-8), except multipart form-data for file uploads.
@@ -79,7 +79,7 @@ Error responses:
 | Status | When | Envelope details |
 | --- | --- | --- |
 | `200 OK` | Successful read/update/delete/action | `success: true`, `message`, `data` (if any) |
-| `201 Created` | `POST /register`, `POST /farms`, `POST /farmer/produce`, `POST /equipment-owner/equipment`, `POST /farmer/rentals` | `success: true`, `message`, `data` |
+| `201 Created` | `POST /register`, `POST /farms`, `POST /farmer/produce`, `POST /equipment-owner/equipment`, `POST /farmer/rentals`, `POST /buyer/cart/items`, `POST /buyer/orders` | `success: true`, `message`, `data` |
 | `401 Unauthorized` | Missing/invalid/revoked Bearer token, or logged out session | `{"success": false, "message": "Unauthenticated. Please sign in to continue."}` |
 | `403 Forbidden` | Role/permission mismatch, deactivated account (active session), deactivated login | `{"success": false, "message": "..."}` — no `errors` |
 | `404 Not Found` | Missing resource or unknown `/api/*` route | `{"success": false, "message": "The requested resource was not found."}` or `"The requested endpoint was not found."` |
@@ -153,6 +153,9 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 - **Public equipment visibility:** an equipment listing is public only while its status is `approved`, `is_available = true`, its owner account is active and its category is active. See [section 11](#11-public-equipment-rental-catalog).
 - **Rental request:** `equipment_listing_id` must exist; it must be publicly visible (`422`, `errors.equipment_listing_id` = `This equipment is not currently available for booking.`), and must not belong to the renter (`You cannot request a rental for your own equipment.`); `start_date` and `end_date` are required `Y-m-d` dates, `start_date` today or later, `end_date` on or after `start_date`; `note` nullable, trimmed, max 500. A request whose date range overlaps any `requested` or `approved` booking for the same listing fails with `422`, `errors.start_date` = `These dates overlap with another booking for this equipment. Please choose different dates.` Overlap is inclusive (`booking.start_date <= end_date` and `booking.end_date >= start_date`).
 - **Booking responses:** approving accepts nullable `response_note` (trimmed, max 500; blank becomes `null`). Rejecting requires `response_note`, trimmed, 5–500 chars (`errors.response_note`).
+- **Cart items:** `produce_listing_id` must exist and be publicly visible (an unknown or hidden listing returns `422` on `errors.produce_listing_id`: `This produce is not currently available for ordering.`). A buyer cannot add their own produce (`You cannot add your own produce to the cart.`). `quantity` is required, numeric, greater than 0 and at most 1,000,000. Adding a listing that is already in the cart sums the quantities, and the combined quantity must not exceed the listing's `available_quantity` (`422` on `errors.quantity`: `Only {qty} {unit} of {title} is available.`). Cart quantities are not reserved until checkout; availability is re-checked on read.
+- **Checkout:** `recipient_name` trimmed, 2–120 chars; `contact_number` normalized (non-digits stripped, 12-digit `91…` reduced to 10 digits) and must match `^[6-9][0-9]{9}$`; `delivery_address` trimmed, 5–500 chars; `payment_method` enum (`cash_on_delivery`, `pay_on_pickup`); `notes` nullable, trimmed, max 500 (blank becomes `null`); full state → district → taluka → village hierarchy required. An empty cart returns `422` on `errors.cart` (`Your cart is empty. Add produce to your cart before placing an order.`). Listings are re-validated under a row lock; each unavailable/own/zero-quantity/excess-stock line fails with `422` keyed as `items.{produce_listing_id}`.
+- **Order rejection:** `reason` is trimmed, required, 5–500 chars.
 
 ### 1.7 Enumerations
 
@@ -167,6 +170,9 @@ The browser `Origin` must exactly match one of the `FRONTEND_URL` values (scheme
 | `unit` (produce listing) | `kg`, `quintal`, `tonne`, `dozen`, `piece`, `bunch`, `litre`, `bag` |
 | listing `status` (read-only) | `pending` ("Pending review"), `approved`, `rejected` (shared by produce and equipment listings) |
 | `equipment_booking.status` (read-only) | `requested` ("Awaiting response"), `approved`, `rejected`, `completed`, `cancelled` |
+| `order.status` (read-only) | `pending` ("Awaiting farmer"), `confirmed`, `delivered`, `rejected`, `cancelled` |
+| `order.payment_method` | `cash_on_delivery` ("Cash on delivery"), `pay_on_pickup` ("Pay on pickup") |
+| `order.payment_status` (read-only) | `pending` ("Payment pending"), `paid` ("Paid") |
 
 ---
 
@@ -520,6 +526,103 @@ Used by public directory, admin farmer lists, approvals, and nested in `UserReso
 - `response_note`, `responded_at`, `completed_at` and `cancelled_at` are set by the relevant booking transitions and otherwise `null`.
 - `listing` and `renter` are included when loaded; every rental/booking endpoint loads both.
 
+### 2.13 `CartResource` and `CartItemResource`
+
+`GET /buyer/cart` (and every cart mutation) returns the whole cart:
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "produce_listing_id": 1,
+      "quantity": 4,
+      "line_total": 180,
+      "is_available": true,
+      "availability_message": null,
+      "listing": { "...": "ProduceListingResource with category, images, farm and farmer profile" },
+      "created_at": "2026-12-20T18:30:00+05:30",
+      "updated_at": "2026-12-20T18:30:00+05:30"
+    }
+  ],
+  "summary": {
+    "line_count": 1,
+    "available_line_count": 1,
+    "total_quantity": 4,
+    "subtotal": 180,
+    "farmer_count": 1,
+    "has_unavailable_items": false
+  }
+}
+```
+
+- `line_total` is always computed from the listing's current `price_per_unit × quantity`.
+- `is_available` is `false` when the listing is no longer publicly visible, belongs to the buyer, or the cart quantity exceeds current stock; `availability_message` explains why (`You cannot order your own produce.`, `This listing is no longer available in the marketplace.`, or `Only {qty} {unit} remains in stock. Please lower the quantity.`).
+- `summary.line_count` counts every cart line; `available_line_count`, `total_quantity`, `subtotal` and `farmer_count` count only currently available lines. `has_unavailable_items` is `true` when any line is unavailable and blocks checkout in the UI.
+
+### 2.14 `OrderResource` and `OrderItemResource`
+
+```json
+{
+  "id": 3,
+  "order_number": "AC-20261220-AB12CD",
+  "status": "pending",
+  "status_label": "Awaiting farmer",
+  "payment_method": "pay_on_pickup",
+  "payment_method_label": "Pay on pickup",
+  "payment_status": "pending",
+  "payment_status_label": "Payment pending",
+  "subtotal": 1480,
+  "total_amount": 1480,
+  "recipient_name": "Priya Sharma",
+  "contact_number": "9876500003",
+  "delivery_address": "Baner, Pune, Maharashtra",
+  "delivery_location": {
+    "state_id": 1,
+    "state": "Maharashtra",
+    "district_id": 1,
+    "district": "Pune",
+    "taluka_id": 1,
+    "taluka": "Haveli",
+    "village_id": 1,
+    "village": "Agalambe"
+  },
+  "notes": "Please pack the bananas in a jute bag.",
+  "rejection_reason": null,
+  "placed_at": "2026-12-20T18:30:00+05:30",
+  "confirmed_at": null,
+  "delivered_at": null,
+  "rejected_at": null,
+  "cancelled_at": null,
+  "buyer": { "...": "UserSummaryResource" },
+  "farmer_profile": { "...": "FarmerProfileResource with user and location names" },
+  "items": [
+    {
+      "id": 5,
+      "produce_listing_id": 1,
+      "title": "Organic Bananas",
+      "unit": "kg",
+      "unit_label": "Kilogram (kg)",
+      "unit_price": 45,
+      "quantity": 4,
+      "line_total": 180,
+      "image_url": null
+    }
+  ],
+  "items_count": 1,
+  "created_at": "2026-12-20T18:30:00+05:30",
+  "updated_at": "2026-12-20T18:30:00+05:30"
+}
+```
+
+- `order_number` format: `AC-YYYYMMDD-XXXXXX` (six uppercase alphanumerics); seeded demo orders use `AC-DEMO-1001` and `AC-DEMO-1002`.
+- `status_label`: `pending` → `Awaiting farmer`, `confirmed` → `Confirmed`, `delivered` → `Delivered`, `rejected` → `Rejected`, `cancelled` → `Cancelled`.
+- `payment_method_label`: `cash_on_delivery` → `Cash on delivery`, `pay_on_pickup` → `Pay on pickup`. `payment_status` starts `pending` and becomes `paid` when the farmer marks the order delivered.
+- Order items are snapshots: `title`, `unit`, `unit_price`, `quantity`, `line_total` and `image_url` are copied from the listing at checkout, so the order stays readable even if the listing is later edited or deleted (`produce_listing_id` becomes `null` when the listing is deleted).
+- `delivery_location` object is always present; names are `null` only if the state/district/taluka/village was not loaded (all order endpoints load them).
+- `buyer`, `farmer_profile` and `items` are included when loaded; every order endpoint loads them, and `items_count` is the item count.
+- `rejection_reason` is set when the farmer rejects the order; `confirmed_at`, `delivered_at`, `rejected_at` and `cancelled_at` are set by the matching transitions and otherwise `null`.
+
 ---
 
 ## 3. Public authentication endpoints
@@ -871,12 +974,12 @@ Seeded permission matrix:
 
 | Role | Permissions |
 | --- | --- |
-| `super_admin` | all 12: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `produce.manage`, `produce.review`, `equipment.manage`, `equipment.book`, `equipment.review`, `reports.view`, `locations.manage`, `settings.manage` |
-| `farmer` | `farms.manage`, `produce.manage`, `equipment.book` |
-| `buyer` | none |
+| `super_admin` | all 15: `users.view`, `users.manage`, `farmers.review`, `farms.manage`, `produce.manage`, `produce.review`, `equipment.manage`, `equipment.book`, `equipment.review`, `orders.place`, `orders.fulfill`, `orders.view`, `reports.view`, `locations.manage`, `settings.manage` |
+| `farmer` | `farms.manage`, `produce.manage`, `equipment.book`, `orders.fulfill` |
+| `buyer` | `orders.place` |
 | `equipment_owner` | `equipment.manage` |
 
-`locations.manage` and `settings.manage` exist in RBAC for future phases; no endpoint uses them yet. `produce.manage` is used by the farmer produce routes (which also require role `farmer`); `equipment.book` gates the farmer rental routes (also role `farmer`); `equipment.manage` gates the equipment owner workspace routes (also role `equipment_owner`); `produce.review` and `equipment.review` gate the admin produce and equipment endpoints below.
+`locations.manage` and `settings.manage` exist in RBAC for future phases; no endpoint uses them yet. `produce.manage` is used by the farmer produce routes (which also require role `farmer`); `equipment.book` gates the farmer rental routes (also role `farmer`); `equipment.manage` gates the equipment owner workspace routes (also role `equipment_owner`); `produce.review` and `equipment.review` gate the admin produce and equipment endpoints below. `orders.place` gates the buyer cart and order routes (also role `buyer`); `orders.fulfill` gates the farmer order routes (also role `farmer`); `orders.view` gates the admin order endpoints.
 
 ### 10.1 `GET /admin/dashboard` — `reports.view`
 
@@ -903,7 +1006,14 @@ Returns:
       "pending_equipment_listings": 1,
       "approved_equipment_listings": 2,
       "rejected_equipment_listings": 1,
-      "total_equipment_listings": 4
+      "total_equipment_listings": 4,
+      "total_orders": 2,
+      "pending_orders": 1,
+      "confirmed_orders": 0,
+      "delivered_orders": 1,
+      "rejected_orders": 0,
+      "cancelled_orders": 0,
+      "total_order_value": 1570
     },
     "monthly_registrations": [
       { "label": "Jul 2026", "count": 0 }
@@ -920,6 +1030,8 @@ Returns:
 - `pending_produce_listings`, `approved_produce_listings`, `rejected_produce_listings`, `total_produce_listings`: counts of all produce listings by review status, regardless of public visibility.
 - `pending_equipment_listings`, `approved_equipment_listings`, `rejected_equipment_listings`, `total_equipment_listings`: counts of all equipment listings by review status, regardless of public visibility.
 - `total_equipment_owners`: number of users holding the `equipment_owner` role.
+- `total_orders`, `pending_orders`, `confirmed_orders`, `delivered_orders`, `rejected_orders`, `cancelled_orders`: counts of all produce orders by status.
+- `total_order_value`: sum of `total_amount` for orders that are not `rejected` or `cancelled` (i.e. pending, confirmed and delivered orders). With the seeded demo orders (`AC-DEMO-1001` ₹270 pending and `AC-DEMO-1002` ₹1,300 delivered) this is `1570`.
 
 ### 10.2 `GET /admin/farmers` — `farmers.review`
 
@@ -1035,8 +1147,13 @@ Recorded actions:
 | `rental.cancelled` | farmer | Rental request cancelled by the renter |
 | `admin.equipment_approved` | admin | Equipment listing approved from pending or rejected |
 | `admin.equipment_rejected` | admin | Equipment listing rejected (includes `reason` property) |
+| `order.placed` | buyer | Checkout created an order for a farmer (`properties.order_number`, `farmer_profile_id`, `total_amount`; one log per order when checkout splits across farmers) |
+| `order.confirmed` | farmer | Pending order confirmed by the owning farmer |
+| `order.rejected` | farmer | Pending order rejected with a reason (includes `reason` property) |
+| `order.delivered` | farmer | Confirmed order marked delivered and payment collected |
+| `order.cancelled` | buyer | Pending or confirmed order cancelled by the buyer |
 
-All listing, rental and moderation actions use the relevant `EquipmentListing` or `EquipmentBooking` record as their subject (subject type is the model class short name) except `equipment.deleted`, whose subject is the `EquipmentOwnerProfile`.
+All listing, rental, order and moderation actions use the relevant `EquipmentListing`, `EquipmentBooking` or `Order` record as their subject (subject type is the model class short name) except `equipment.deleted`, whose subject is the `EquipmentOwnerProfile`.
 
 ### 10.10 `GET /admin/produce` — `produce.review`
 
@@ -1103,6 +1220,22 @@ No body required. `{equipment}` is the equipment listing ID.
 - Writes `admin.equipment_rejected` with `properties.reason` (description `Rejected equipment listing "{title}" from {owner user name}.`).
 - Returns `data`: updated `EquipmentListingResource`, message `Equipment listing rejected.`
 - The listing disappears from public endpoints immediately. The owning equipment owner sees the rejection reason on `GET /equipment-owner/equipment` and can edit and resubmit it (`POST /equipment-owner/equipment/{id}` with `_method=PUT`), which returns it to `pending`.
+
+### 10.16 `GET /admin/orders` — `orders.view`
+
+Paginated oversight list of every produce order across the platform.
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `status` | string | – | One of `pending`, `confirmed`, `delivered`, `rejected`, `cancelled`; any other value applies no status filter |
+| `search` | string | – | LIKE match on `order_number`, `recipient_name`, `contact_number`, buyer `name`/`email`, or farmer user `name`/`email` |
+| `per_page` | integer | `12` | Clamped to 5–50 |
+
+Order: newest placed first (`placed_at` desc, `id` desc). Response: paginated `OrderResource` (with `buyer`, `farmer_profile`, `items` and `items_count`), message `Orders loaded.`
+
+### 10.17 `GET /admin/orders/{order}` — `orders.view`
+
+Read-only detail for one order. `{order}` is the order ID. Unknown order → `404`. Returns `data`: `OrderResource`, message `Order loaded.` Admins cannot modify orders — fulfilment stays with the farmer and cancellation with the buyer.
 
 ---
 
@@ -1254,7 +1387,148 @@ No body required. `{rental}` is the booking ID.
 
 ---
 
-## 14. Endpoint index
+## 14. Cart, checkout and produce orders (no online payments)
+
+Phase 4 adds a server-side buyer cart, per-farmer checkout that reserves stock atomically, farmer fulfilment and buyer cancellation, and admin oversight. **No online payments are collected:** orders use the offline payment methods `cash_on_delivery` or `pay_on_pickup`, and `payment_status` moves from `pending` to `paid` when the farmer marks a confirmed order delivered. Order statuses are `pending` ("Awaiting farmer"), `confirmed`, `delivered`, `rejected` and `cancelled`; stock is decremented atomically at checkout and restored when an order is rejected or cancelled (deleted listings are skipped because order items keep snapshots).
+
+All buyer routes below require a Bearer token, an active account, role `buyer` and permission `orders.place`. Farmer routes require role `farmer` and permission `orders.fulfill`. A buyer can only see and cancel their own orders; a farmer can only see and fulfil orders addressed to their own farmer profile. Unknown or unowned records return `404`.
+
+### 14.1 `GET /buyer/cart`
+
+Returns the authenticated buyer's cart with `items` and `summary` as described in [section 2.13](#213-cartresource-and-cartitemresource). Does not reserve stock. Message `Cart loaded.`
+
+### 14.2 `POST /buyer/cart/items`
+
+**Body:** `{ "produce_listing_id": 1, "quantity": 4 }` — `produce_listing_id` required integer of an existing listing; `quantity` required numeric, > 0 and ≤ 1,000,000.
+
+- The listing must be publicly visible (approved, in stock, approved farmer, active category) → otherwise `422` on `errors.produce_listing_id`: `This produce is not currently available for ordering.`
+- The buyer cannot add produce from their own farmer profile → `422` on `errors.produce_listing_id`: `You cannot add your own produce to the cart.`
+- If the listing already exists in the cart, the new quantity is **added** to the existing quantity. The combined quantity must not exceed `available_quantity` → `422` on `errors.quantity`: `Only {qty} {unit} of {title} is available.`
+- Returns `201 Created` with `data`: updated `CartResource`, message `Added to cart.` No activity log entry is written for cart changes.
+
+### 14.3 `PUT /buyer/cart/items/{item}`
+
+**Body:** `{ "quantity": 8 }` — required numeric, > 0 and ≤ 1,000,000. `{item}` is the cart item ID (owned by the buyer; anything else is `404`).
+
+- Re-checks that the listing is still publicly visible → otherwise `422` on `errors.quantity`: `This produce listing is no longer available. Remove it from your cart instead.`
+- Re-checks stock → otherwise `422` on `errors.quantity`: `Only {qty} {unit} of {title} is available.`
+- Returns `data`: updated `CartResource`, message `Cart updated.`
+
+### 14.4 `DELETE /buyer/cart/items/{item}`
+
+Removes one cart line owned by the buyer (`404` otherwise). Returns `data`: updated `CartResource`, message `Item removed from cart.`
+
+### 14.5 `DELETE /buyer/cart`
+
+Removes every cart line for the buyer. Returns `data`: empty `CartResource` (`items: []`, zeroed summary), message `Cart cleared.`
+
+### 14.6 `GET /buyer/orders`
+
+Paginated list of the authenticated buyer's orders, newest placed first (`placed_at` desc, `id` desc).
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `status` | string | – | One of `pending`, `confirmed`, `delivered`, `rejected`, `cancelled`; any other value applies no status filter |
+| `per_page` | integer | `10` | Clamped to 5–50 |
+
+Response: paginated `OrderResource`, message `Your orders loaded.`
+
+### 14.7 `POST /buyer/orders` — checkout
+
+**Body (JSON):**
+
+```json
+{
+  "recipient_name": "Priya Sharma",
+  "contact_number": "9876500003",
+  "delivery_address": "Baner, Pune, Maharashtra",
+  "payment_method": "pay_on_pickup",
+  "notes": "Please pack the bananas in a jute bag.",
+  "state_id": 1,
+  "district_id": 1,
+  "taluka_id": 1,
+  "village_id": 1
+}
+```
+
+Validation is described in [section 1.6](#16-validation-summary); `state_id` → `village_id` must form a valid hierarchy and `payment_method` must be `cash_on_delivery` or `pay_on_pickup`.
+
+Inside one database transaction:
+
+- Locks the buyer's cart rows and the referenced listings. An empty cart fails with `422` on `errors.cart`: `Your cart is empty. Add produce to your cart before placing an order.`
+- Re-validates every cart line: missing/hidden listing (`A produce listing in your cart is no longer available. Please remove it and try again.`), own listing (`You cannot order your own produce ({title}).`), non-positive quantity (`The quantity for {title} must be greater than zero.`) or insufficient stock (`Only {qty} {unit} of {title} is available. Please update your cart.`), all keyed as `items.{produce_listing_id}`. If any line fails, the whole checkout fails and no order is created.
+- Groups the cart lines by farmer profile and creates **one order per farmer** with status `pending` and payment status `pending`. Each order snapshots every item's `title`, `unit`, `unit_price`, `quantity`, `line_total` and first image path.
+- Decrements each listing's `available_quantity` atomically and clears the buyer's cart.
+- Writes an `order.placed` activity log per created order.
+- Generates a unique `order_number` in the form `AC-YYYYMMDD-XXXXXX`.
+
+Returns `201 Created`:
+
+```json
+{
+  "success": true,
+  "message": "Order placed and sent to the farmer for confirmation.",
+  "data": {
+    "orders": [ { "...": "OrderResource" } ],
+    "order_count": 1
+  }
+}
+```
+
+For a cart spanning multiple farmers the message is `{n} orders placed - one per farmer - and sent for confirmation.` and `data.orders` holds one `OrderResource` per farmer.
+
+### 14.8 `GET /buyer/orders/{order}`
+
+Returns one of the buyer's own orders as `OrderResource` (with buyer summary, farmer profile, items and delivery location names), message `Order loaded.` Unknown or unowned order → `404`.
+
+### 14.9 `PUT /buyer/orders/{order}/cancel`
+
+No body required. Only the owning buyer can cancel, and only while the order is `pending` or `confirmed`.
+
+- Restores each order item's quantity to its produce listing (skipped if the listing was deleted) and sets `status = "cancelled"`, `cancelled_at = now`.
+- Writes `order.cancelled`.
+- Returns `data`: updated `OrderResource`, message `Order cancelled and the reserved stock was returned to the farmer.`
+- Invalid states return `422` on `errors.status`: `Delivered orders cannot be cancelled.` (delivered), `Rejected orders cannot be cancelled.` (rejected), `This order is already cancelled.` (cancelled). Unknown or unowned order → `404`.
+
+### 14.10 `GET /farmer/orders`
+
+Paginated list of orders addressed to the authenticated farmer's profile, newest placed first.
+
+| Parameter | Type | Default | Behaviour |
+| --- | --- | --- | --- |
+| `status` | string | – | One of `pending`, `confirmed`, `delivered`, `rejected`, `cancelled`; any other value applies no status filter |
+| `per_page` | integer | `10` | Clamped to 5–50 |
+
+Response: paginated `OrderResource`, message `Incoming orders loaded.`
+
+### 14.11 `GET /farmer/orders/{order}`
+
+Returns one order belonging to the farmer's own profile as `OrderResource`, message `Order loaded.` Other farmers' orders → `404`.
+
+### 14.12 `PUT /farmer/orders/{order}/confirm`
+
+No body required. Moves a `pending` order to `confirmed`, sets `confirmed_at = now`, writes `order.confirmed`, and returns the updated `OrderResource` with message `Order confirmed.`
+
+Only `pending` orders can be confirmed; otherwise `422` on `errors.status`: `This order has already been confirmed.` (confirmed), `This order has already been delivered.` (delivered), `This order was already rejected.` (rejected), `This order was cancelled by the buyer.` (cancelled).
+
+### 14.13 `PUT /farmer/orders/{order}/reject`
+
+**Body:** `{ "reason": "..." }` — required string, trimmed, 5–500 characters (`422` on `errors.reason` otherwise).
+
+- Only `pending` orders can be rejected (same inactive-status `422` messages as confirm).
+- Restores the reserved stock to the produce listings (skipped if a listing was deleted), then sets `status = "rejected"`, `rejection_reason = reason`, `rejected_at = now`.
+- Writes `order.rejected` with `properties.reason`.
+- Returns `data`: updated `OrderResource`, message `Order rejected and the reserved stock was returned to your listing.`
+
+### 14.14 `PUT /farmer/orders/{order}/deliver`
+
+No body required. Moves a `confirmed` order to `delivered`, sets `delivered_at = now` and `payment_status = paid` (cash is collected offline at delivery/pickup), writes `order.delivered`, and returns the updated `OrderResource` with message `Order marked as delivered and payment recorded.`
+
+Only `confirmed` orders can be delivered; otherwise `422` on `errors.status`: `Confirm the order before marking it as delivered.` (pending), `This order has already been delivered.` (delivered), `A rejected order cannot be marked as delivered.` (rejected), `A cancelled order cannot be marked as delivered.` (cancelled).
+
+---
+
+## 15. Endpoint index
 
 | Method | Path | Access |
 | --- | --- | --- |
@@ -1294,6 +1568,20 @@ No body required. `{rental}` is the booking ID.
 | `GET` | `/farmer/rentals` | Bearer + active + role `farmer` + `equipment.book` |
 | `POST` | `/farmer/rentals` | Bearer + active + role `farmer` + `equipment.book` |
 | `PUT` | `/farmer/rentals/{rental}/cancel` | Bearer + active + role `farmer` + `equipment.book` (owner only) |
+| `GET` | `/farmer/orders` | Bearer + active + role `farmer` + `orders.fulfill` |
+| `GET` | `/farmer/orders/{order}` | Bearer + active + role `farmer` + `orders.fulfill` (own orders only) |
+| `PUT` | `/farmer/orders/{order}/confirm` | Bearer + active + role `farmer` + `orders.fulfill` (own orders only) |
+| `PUT` | `/farmer/orders/{order}/reject` | Bearer + active + role `farmer` + `orders.fulfill` (own orders only) |
+| `PUT` | `/farmer/orders/{order}/deliver` | Bearer + active + role `farmer` + `orders.fulfill` (own orders only) |
+| `GET` | `/buyer/cart` | Bearer + active + role `buyer` + `orders.place` |
+| `POST` | `/buyer/cart/items` | Bearer + active + role `buyer` + `orders.place` |
+| `PUT` | `/buyer/cart/items/{item}` | Bearer + active + role `buyer` + `orders.place` (own cart item only) |
+| `DELETE` | `/buyer/cart/items/{item}` | Bearer + active + role `buyer` + `orders.place` (own cart item only) |
+| `DELETE` | `/buyer/cart` | Bearer + active + role `buyer` + `orders.place` |
+| `GET` | `/buyer/orders` | Bearer + active + role `buyer` + `orders.place` |
+| `POST` | `/buyer/orders` | Bearer + active + role `buyer` + `orders.place` |
+| `GET` | `/buyer/orders/{order}` | Bearer + active + role `buyer` + `orders.place` (own orders only) |
+| `PUT` | `/buyer/orders/{order}/cancel` | Bearer + active + role `buyer` + `orders.place` (own orders only) |
 | `GET` | `/equipment-owner/equipment` | Bearer + active + role `equipment_owner` + `equipment.manage` |
 | `POST` | `/equipment-owner/equipment` | Bearer + active + role `equipment_owner` + `equipment.manage` |
 | `PUT`, `PATCH` | `/equipment-owner/equipment/{equipment}` | Bearer + active + role `equipment_owner` + `equipment.manage` (owner only; multipart via `POST` + `_method=PUT`) |
@@ -1313,6 +1601,8 @@ No body required. `{rental}` is the booking ID.
 | `GET` | `/admin/equipment` | Bearer + active + `equipment.review` |
 | `PUT` | `/admin/equipment/{equipment}/approve` | Bearer + active + `equipment.review` |
 | `PUT` | `/admin/equipment/{equipment}/reject` | Bearer + active + `equipment.review` |
+| `GET` | `/admin/orders` | Bearer + active + `orders.view` |
+| `GET` | `/admin/orders/{order}` | Bearer + active + `orders.view` |
 | `GET` | `/admin/users` | Bearer + active + `users.view` |
 | `PUT` | `/admin/users/{user}/status` | Bearer + active + `users.manage` |
 | `GET` | `/admin/roles` | Bearer + active + `users.view` |

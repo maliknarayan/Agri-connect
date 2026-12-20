@@ -85,6 +85,14 @@ class ProduceListing extends Model
     }
 
     /**
+     * @return HasMany<CartItem, $this>
+     */
+    public function cartItems(): HasMany
+    {
+        return $this->hasMany(CartItem::class);
+    }
+
+    /**
      * Listings that may appear in the public marketplace: approved, in stock,
      * owned by a verified farmer and filed under an active category.
      *

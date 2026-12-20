@@ -132,6 +132,12 @@ const routes = [
         meta: { title: 'My produce listings' },
       },
       {
+        path: 'orders',
+        name: 'farmer-orders',
+        component: () => import('@/views/farmer/FarmerOrdersView.vue'),
+        meta: { title: 'Produce orders', permission: 'orders.fulfill' },
+      },
+      {
         path: 'rentals',
         name: 'farmer-rentals',
         component: () => import('@/views/farmer/FarmerRentalsView.vue'),
@@ -161,6 +167,30 @@ const routes = [
         name: 'buyer-dashboard',
         component: () => import('@/views/buyer/BuyerDashboardView.vue'),
         meta: { title: 'Buyer overview' },
+      },
+      {
+        path: 'cart',
+        name: 'buyer-cart',
+        component: () => import('@/views/buyer/CartView.vue'),
+        meta: { title: 'My cart', permission: 'orders.place' },
+      },
+      {
+        path: 'checkout',
+        name: 'buyer-checkout',
+        component: () => import('@/views/buyer/CheckoutView.vue'),
+        meta: { title: 'Checkout', permission: 'orders.place' },
+      },
+      {
+        path: 'orders',
+        name: 'buyer-orders',
+        component: () => import('@/views/buyer/BuyerOrdersView.vue'),
+        meta: { title: 'My orders', permission: 'orders.place' },
+      },
+      {
+        path: 'orders/:id(\\d+)',
+        name: 'buyer-order-detail',
+        component: () => import('@/views/buyer/BuyerOrderDetailView.vue'),
+        meta: { title: 'Order details', permission: 'orders.place' },
       },
       {
         path: 'profile',
@@ -241,6 +271,12 @@ const routes = [
         name: 'admin-equipment',
         component: () => import('@/views/admin/AdminEquipmentView.vue'),
         meta: { title: 'Equipment moderation', permission: 'equipment.review' },
+      },
+      {
+        path: 'orders',
+        name: 'admin-orders',
+        component: () => import('@/views/admin/AdminOrdersView.vue'),
+        meta: { title: 'Produce orders', permission: 'orders.view' },
       },
       {
         path: 'users',

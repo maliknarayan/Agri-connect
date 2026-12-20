@@ -4,11 +4,13 @@ import { RouterLink } from 'vue-router'
 import {
   ArrowRight,
   CalendarDays,
+  ClipboardCheck,
   Handshake,
   MapPin,
   Search,
   Settings,
   ShoppingBasket,
+  ShoppingCart,
   Sprout,
   UserRound,
 } from '@lucide/vue'
@@ -19,10 +21,12 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import FarmerCard from '@/components/farmers/FarmerCard.vue'
 import { listFarmers } from '@/services/farmer.service'
 import { useAuthStore } from '@/stores/auth'
+import { useCartStore } from '@/stores/cart'
 import { getApiError } from '@/utils/errors'
 import { formatDate, locationSummary } from '@/utils/format'
 
 const auth = useAuthStore()
+const cart = useCartStore()
 
 const farmers = ref([])
 const farmersTotal = ref(0)
@@ -54,6 +58,7 @@ async function fetchFarmers() {
 
 onMounted(() => {
   fetchFarmers()
+  cart.fetchCart().catch(() => {})
   auth.refreshUser().catch(() => {})
 })
 </script>
@@ -201,7 +206,37 @@ onMounted(() => {
     </section>
 
     <!-- Quick links -->
-    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label="Quick links" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <RouterLink
+        :to="{ name: 'buyer-cart' }"
+        class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"
+      >
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-harvest-50 text-harvest-700">
+          <ShoppingCart :size="20" aria-hidden="true" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-ink group-hover:text-brand-700">My cart</span>
+          <span class="mt-0.5 block text-xs text-muted">
+            {{ cart.count ? `${cart.count} ${cart.count === 1 ? 'item' : 'items'} ready for checkout` : 'Your cart is empty — add fresh produce to get started' }}
+          </span>
+        </span>
+        <ArrowRight :size="17" class="shrink-0 text-brand-600 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </RouterLink>
+
+      <RouterLink
+        :to="{ name: 'buyer-orders' }"
+        class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"
+      >
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+          <ClipboardCheck :size="20" aria-hidden="true" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-ink group-hover:text-brand-700">My orders</span>
+          <span class="mt-0.5 block text-xs text-muted">Track farmer confirmations, delivery and cancellations</span>
+        </span>
+        <ArrowRight :size="17" class="shrink-0 text-brand-600 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </RouterLink>
+
       <RouterLink
         :to="{ name: 'marketplace' }"
         class="surface-card group flex items-center gap-4 p-5 transition hover:-translate-y-0.5 hover:shadow-lift"

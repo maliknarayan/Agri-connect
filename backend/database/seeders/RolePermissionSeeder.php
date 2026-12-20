@@ -46,6 +46,9 @@ class RolePermissionSeeder extends Seeder
                 'equipment.manage' => 'List and manage own equipment',
                 'equipment.book' => 'Request and manage equipment rentals',
                 'equipment.review' => 'Review and moderate equipment listings',
+                'orders.place' => 'Add produce to a cart and place orders',
+                'orders.fulfill' => 'Confirm, reject and fulfil incoming produce orders',
+                'orders.view' => 'View all produce orders across the platform',
                 'reports.view' => 'View admin dashboard and reports',
                 'locations.manage' => 'Manage state, district, taluka and village master data',
                 'settings.manage' => 'Manage platform settings',
@@ -66,8 +69,11 @@ class RolePermissionSeeder extends Seeder
                 $permissionModels['farms.manage']->id,
                 $permissionModels['produce.manage']->id,
                 $permissionModels['equipment.book']->id,
+                $permissionModels['orders.fulfill']->id,
             ]);
-            $roleModels['buyer']->permissions()->sync([]);
+            $roleModels['buyer']->permissions()->sync([
+                $permissionModels['orders.place']->id,
+            ]);
             $roleModels['equipment_owner']->permissions()->sync([
                 $permissionModels['equipment.manage']->id,
             ]);

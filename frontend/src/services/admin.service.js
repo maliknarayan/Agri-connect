@@ -44,6 +44,14 @@ export function listEquipmentListings(params = {}) {
   return api.get('/admin/equipment', { params })
 }
 
+export function listOrders(params = {}) {
+  return api.get('/admin/orders', { params })
+}
+
+export function getOrder(orderId) {
+  return api.get(`/admin/orders/${orderId}`)
+}
+
 export function approveEquipmentListing(listingId) {
   return api.put(`/admin/equipment/${listingId}/approve`)
 }
